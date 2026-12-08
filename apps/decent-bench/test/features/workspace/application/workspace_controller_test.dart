@@ -64,8 +64,6 @@ class _TrackingSavedQueryLibraryStore extends InMemorySavedQueryLibraryStore {
   }
 }
 
-
-
 class _CapturingWorkspaceStateStore extends InMemoryWorkspaceStateStore {
   final Map<String, PersistedWorkspaceState> saved =
       <String, PersistedWorkspaceState>{};
@@ -324,256 +322,238 @@ void main() {
       },
     );
 
-    test(
-      'initialize reruns the most recent saved query when reopening the last workspace',
-      () async {
-        final file = await _createTempDbFile();
-        final config = AppConfig.defaults().copyWith(
-          recentFiles: <String>[file.path],
-        );
-        final workspaceStateStore = InMemoryWorkspaceStateStore();
-        await workspaceStateStore.save(
-          file.path,
-          PersistedWorkspaceState(
-            schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
-            activeTabId: 'query-tab-1',
-            tabs: <WorkspaceTabDraft>[
-              WorkspaceTabDraft(
-                id: 'query-tab-1',
-                title: 'Query 1',
-                sql: 'SELECT 1;',
-                parameterJson: '',
-                exportPath: '',
-                queryHistory: <QueryHistoryEntry>[
-                  QueryHistoryEntry(
-                    sql: 'SELECT id, title FROM tasks ORDER BY id',
-                    parameterJson: '',
-                    ranAt: DateTime(2026, 3, 10, 9, 30),
-                    outcome: QueryHistoryOutcome.completed,
-                    elapsed: const Duration(milliseconds: 12),
-                    rowsLoaded: 2,
-                    rowsAffected: null,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-        final controller = _createController(
-          configStore: InMemoryConfigStore(config),
-          workspaceStateStore: workspaceStateStore,
-        );
+    test('initialize reruns the most recent saved query when reopening the last workspace', () async {
+      final file = await _createTempDbFile();
+      final config = AppConfig.defaults().copyWith(
+        recentFiles: <String>[file.path],
+      );
+      final workspaceStateStore = InMemoryWorkspaceStateStore();
+      await workspaceStateStore.save(
+        file.path,
+        PersistedWorkspaceState(
+          schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
+          activeTabId: 'query-tab-1',
+          tabs: <WorkspaceTabDraft>[
+            WorkspaceTabDraft(
+              id: 'query-tab-1',
+              title: 'Query 1',
+              sql: 'SELECT 1;',
+              parameterJson: '',
+              exportPath: '',
+              queryHistory: <QueryHistoryEntry>[
+                QueryHistoryEntry(
+                  sql: 'SELECT id, title FROM tasks ORDER BY id',
+                  parameterJson: '',
+                  ranAt: DateTime(2026, 3, 10, 9, 30),
+                  outcome: QueryHistoryOutcome.completed,
+                  elapsed: const Duration(milliseconds: 12),
+                  rowsLoaded: 2,
+                  rowsAffected: null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = _createController(
+        configStore: InMemoryConfigStore(config),
+        workspaceStateStore: workspaceStateStore,
+      );
 
-        await controller.initialize();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      await controller.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(controller.databasePath, file.path);
-        expect(
-          controller.activeTab.sql,
-          'SELECT id, title FROM tasks ORDER BY id',
-        );
-        expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
-        expect(controller.activeTab.phase, QueryPhase.completed);
-      },
-    );
+      expect(controller.databasePath, file.path);
+      expect(
+        controller.activeTab.sql,
+        'SELECT id, title FROM tasks ORDER BY id',
+      );
+      expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
+      expect(controller.activeTab.phase, QueryPhase.completed);
+    });
 
-    test(
-      'initialize runs a first-table preview query when reopening a workspace without query history',
-      () async {
-        final file = await _createTempDbFile();
-        final controller = _createController(
-          configStore: InMemoryConfigStore(
-            AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
-          ),
-        );
-
-        await controller.initialize();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-
-        expect(controller.databasePath, file.path);
-        expect(controller.activeTab.sql, startsWith('SELECT *'));
-        expect(controller.activeTab.sql, contains('FROM "tasks"'));
-        expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
-        expect(controller.activeTab.executionPlan.isLoading, isFalse);
-        expect(
-          controller.activeTab.executionPlan.rows.single['query_plan'],
-          contains('SCAN tasks'),
-        );
-      },
-    );
-
-    test(
-      'initialize ignores failed history entries and falls back to a preview query',
-      () async {
-        final file = await _createTempDbFile();
-        final workspaceStateStore = InMemoryWorkspaceStateStore();
-        await workspaceStateStore.save(
-          file.path,
-          PersistedWorkspaceState(
-            schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
-            activeTabId: 'query-tab-1',
-            tabs: <WorkspaceTabDraft>[
-              WorkspaceTabDraft(
-                id: 'query-tab-1',
-                title: 'Query 1',
-                sql: 'ANALYZE albums;',
-                parameterJson: '',
-                exportPath: '',
-                queryHistory: <QueryHistoryEntry>[
-                  QueryHistoryEntry(
-                    sql: 'ANALYZE albums;',
-                    parameterJson: '',
-                    ranAt: DateTime(2026, 3, 10, 17, 34),
-                    outcome: QueryHistoryOutcome.failed,
-                    elapsed: Duration.zero,
-                    rowsLoaded: 0,
-                    rowsAffected: null,
-                    errorMessage: 'syntax error near albums',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-        final controller = _createController(
-          configStore: InMemoryConfigStore(
-            AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
-          ),
-          workspaceStateStore: workspaceStateStore,
-        );
-
-        await controller.initialize();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-
-        expect(controller.activeTab.sql, startsWith('SELECT *'));
-        expect(controller.activeTab.sql, contains('FROM "tasks"'));
-        expect(controller.activeTab.phase, QueryPhase.completed);
-        expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
-      },
-    );
-
-    test(
-      'initialize skips a newer non-restorable completed query and falls back to a preview query',
-      () async {
-        final file = await _createTempDbFile();
-        final workspaceStateStore = InMemoryWorkspaceStateStore();
-        await workspaceStateStore.save(
-          file.path,
-          PersistedWorkspaceState(
-            schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
-            activeTabId: 'query-tab-1',
-            tabs: <WorkspaceTabDraft>[
-              WorkspaceTabDraft(
-                id: 'query-tab-1',
-                title: 'Query 1',
-                sql: 'CREATE TABLE archived_tasks (id INTEGER);',
-                parameterJson: '',
-                exportPath: '',
-                queryHistory: <QueryHistoryEntry>[
-                  QueryHistoryEntry(
-                    sql: 'SELECT id, title FROM tasks ORDER BY id',
-                    parameterJson: '',
-                    ranAt: DateTime(2026, 3, 10, 9, 30),
-                    outcome: QueryHistoryOutcome.completed,
-                    elapsed: const Duration(milliseconds: 12),
-                    rowsLoaded: 2,
-                    rowsAffected: null,
-                  ),
-                  QueryHistoryEntry(
-                    sql: 'CREATE TABLE archived_tasks (id INTEGER);',
-                    parameterJson: '',
-                    ranAt: DateTime(2026, 3, 10, 9, 31),
-                    outcome: QueryHistoryOutcome.completed,
-                    elapsed: const Duration(milliseconds: 3),
-                    rowsLoaded: 0,
-                    rowsAffected: 0,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-        final controller = _createController(
-          configStore: InMemoryConfigStore(
-            AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
-          ),
-          workspaceStateStore: workspaceStateStore,
-        );
-
-        await controller.initialize();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-
-        expect(controller.databasePath, file.path);
-        expect(controller.activeTab.sql, startsWith('SELECT *'));
-        expect(controller.activeTab.sql, contains('FROM "tasks"'));
-        expect(
-          controller.activeTab.sql,
-          isNot('SELECT id, title FROM tasks ORDER BY id'),
-        );
-        expect(controller.activeTab.phase, QueryPhase.completed);
-        expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
-      },
-    );
-
-    test(
-      'initialize falls back to the sample shell when the last workspace is missing',
-      () async {
-        final missingPath =
-            '${Directory.systemTemp.path}/missing-${DateTime.now().microsecondsSinceEpoch}.ddb';
-        final config = AppConfig.defaults().copyWith(
-          recentFiles: <String>[missingPath],
-        );
-        final controller = _createController(
-          configStore: InMemoryConfigStore(config),
-        );
-
-        await controller.initialize();
-
-        expect(controller.databasePath, isNull);
-        expect(controller.workspaceError, isNull);
-        expect(controller.workspaceMessage, 'Ready.');
-        expect(controller.schema.tables, isEmpty);
-      },
-    );
-
-    test(
-      'initialize removes the last workspace from startup restore after an open failure',
-      () async {
-        final file = await _createTempDbFile();
-        final logger = RecordingAppLogger();
-        final configStore = InMemoryConfigStore(
+    test('initialize runs a first-table preview query when reopening a workspace without query history', () async {
+      final file = await _createTempDbFile();
+      final controller = _createController(
+        configStore: InMemoryConfigStore(
           AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
-        );
-        final gateway = FakeWorkspaceGateway()
-          ..openDatabaseError = const BridgeFailure(
-            'database corruption: unsupported database format version 3 on page 1; expected 8',
-            code: 'corruption',
-          );
-        final controller = _createController(
-          gateway: gateway,
-          logger: logger,
-          configStore: configStore,
-        );
+        ),
+      );
 
-        await controller.initialize();
+      await controller.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(controller.databasePath, isNull);
-        expect(controller.workspaceError, isNull);
-        expect(
-          controller.workspaceMessage,
-          'Ready. Could not reopen ${file.uri.pathSegments.last} automatically.',
+      expect(controller.databasePath, file.path);
+      expect(controller.activeTab.sql, startsWith('SELECT *'));
+      expect(controller.activeTab.sql, contains('FROM "tasks"'));
+      expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
+      expect(controller.activeTab.executionPlan.isLoading, isFalse);
+      expect(
+        controller.activeTab.executionPlan.rows.single['query_plan'],
+        contains('SCAN tasks'),
+      );
+    });
+
+    test('initialize ignores failed history entries and falls back to a preview query', () async {
+      final file = await _createTempDbFile();
+      final workspaceStateStore = InMemoryWorkspaceStateStore();
+      await workspaceStateStore.save(
+        file.path,
+        PersistedWorkspaceState(
+          schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
+          activeTabId: 'query-tab-1',
+          tabs: <WorkspaceTabDraft>[
+            WorkspaceTabDraft(
+              id: 'query-tab-1',
+              title: 'Query 1',
+              sql: 'ANALYZE albums;',
+              parameterJson: '',
+              exportPath: '',
+              queryHistory: <QueryHistoryEntry>[
+                QueryHistoryEntry(
+                  sql: 'ANALYZE albums;',
+                  parameterJson: '',
+                  ranAt: DateTime(2026, 3, 10, 17, 34),
+                  outcome: QueryHistoryOutcome.failed,
+                  elapsed: Duration.zero,
+                  rowsLoaded: 0,
+                  rowsAffected: null,
+                  errorMessage: 'syntax error near albums',
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = _createController(
+        configStore: InMemoryConfigStore(
+          AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
+        ),
+        workspaceStateStore: workspaceStateStore,
+      );
+
+      await controller.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(controller.activeTab.sql, startsWith('SELECT *'));
+      expect(controller.activeTab.sql, contains('FROM "tasks"'));
+      expect(controller.activeTab.phase, QueryPhase.completed);
+      expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
+    });
+
+    test('initialize skips a newer non-restorable completed query and falls back to a preview query', () async {
+      final file = await _createTempDbFile();
+      final workspaceStateStore = InMemoryWorkspaceStateStore();
+      await workspaceStateStore.save(
+        file.path,
+        PersistedWorkspaceState(
+          schemaVersion: PersistedWorkspaceState.currentSchemaVersion,
+          activeTabId: 'query-tab-1',
+          tabs: <WorkspaceTabDraft>[
+            WorkspaceTabDraft(
+              id: 'query-tab-1',
+              title: 'Query 1',
+              sql: 'CREATE TABLE archived_tasks (id INTEGER);',
+              parameterJson: '',
+              exportPath: '',
+              queryHistory: <QueryHistoryEntry>[
+                QueryHistoryEntry(
+                  sql: 'SELECT id, title FROM tasks ORDER BY id',
+                  parameterJson: '',
+                  ranAt: DateTime(2026, 3, 10, 9, 30),
+                  outcome: QueryHistoryOutcome.completed,
+                  elapsed: const Duration(milliseconds: 12),
+                  rowsLoaded: 2,
+                  rowsAffected: null,
+                ),
+                QueryHistoryEntry(
+                  sql: 'CREATE TABLE archived_tasks (id INTEGER);',
+                  parameterJson: '',
+                  ranAt: DateTime(2026, 3, 10, 9, 31),
+                  outcome: QueryHistoryOutcome.completed,
+                  elapsed: const Duration(milliseconds: 3),
+                  rowsLoaded: 0,
+                  rowsAffected: 0,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = _createController(
+        configStore: InMemoryConfigStore(
+          AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
+        ),
+        workspaceStateStore: workspaceStateStore,
+      );
+
+      await controller.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(controller.databasePath, file.path);
+      expect(controller.activeTab.sql, startsWith('SELECT *'));
+      expect(controller.activeTab.sql, contains('FROM "tasks"'));
+      expect(
+        controller.activeTab.sql,
+        isNot('SELECT id, title FROM tasks ORDER BY id'),
+      );
+      expect(controller.activeTab.phase, QueryPhase.completed);
+      expect(controller.activeTab.resultRows.single['title'], 'Ship phase 1');
+    });
+
+    test('initialize falls back to the sample shell when the last workspace is missing', () async {
+      final missingPath =
+          '${Directory.systemTemp.path}/missing-${DateTime.now().microsecondsSinceEpoch}.ddb';
+      final config = AppConfig.defaults().copyWith(
+        recentFiles: <String>[missingPath],
+      );
+      final controller = _createController(
+        configStore: InMemoryConfigStore(config),
+      );
+
+      await controller.initialize();
+
+      expect(controller.databasePath, isNull);
+      expect(controller.workspaceError, isNull);
+      expect(controller.workspaceMessage, 'Ready.');
+      expect(controller.schema.tables, isEmpty);
+    });
+
+    test('initialize removes the last workspace from startup restore after an open failure', () async {
+      final file = await _createTempDbFile();
+      final logger = RecordingAppLogger();
+      final configStore = InMemoryConfigStore(
+        AppConfig.defaults().copyWith(recentFiles: <String>[file.path]),
+      );
+      final gateway = FakeWorkspaceGateway()
+        ..openDatabaseError = const BridgeFailure(
+          'database corruption: unsupported database format version 3 on page 1; expected 8',
+          code: 'corruption',
         );
-        expect((await configStore.load()).recentFiles, isEmpty);
-        expect(
-          logger.entries.any(
-            (entry) =>
-                entry.operation == 'startup_restore' &&
-                entry.level == LogVerbosity.warning,
-          ),
-          isTrue,
-        );
-      },
-    );
+      final controller = _createController(
+        gateway: gateway,
+        logger: logger,
+        configStore: configStore,
+      );
+
+      await controller.initialize();
+
+      expect(controller.databasePath, isNull);
+      expect(controller.workspaceError, isNull);
+      expect(
+        controller.workspaceMessage,
+        'Ready. Could not reopen ${file.uri.pathSegments.last} automatically.',
+      );
+      expect((await configStore.load()).recentFiles, isEmpty);
+      expect(
+        logger.entries.any(
+          (entry) =>
+              entry.operation == 'startup_restore' &&
+              entry.level == LogVerbosity.warning,
+        ),
+        isTrue,
+      );
+    });
 
     test('clearActiveTabHistory removes only the active tab history', () async {
       final dbPath = _tempDbPath();
@@ -629,21 +609,18 @@ void main() {
       expect(gateway.lastWriteQueueSettings?.capacity, 16);
     });
 
-    test(
-      'logDirectoryPath returns the configured log directory',
-      () async {
-        final tempDir = Directory.systemTemp.createTempSync('log_test_');
-        addTearDown(() => tempDir.deleteSync(recursive: true));
-        final logger = ClefAppLogger(logDirectory: tempDir.path);
-        await logger.initialize(minimumLevel: LogVerbosity.debug);
-        addTearDown(() => logger.dispose());
+    test('logDirectoryPath returns the configured log directory', () async {
+      final tempDir = Directory.systemTemp.createTempSync('log_test_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final logger = ClefAppLogger(logDirectory: tempDir.path);
+      await logger.initialize(minimumLevel: LogVerbosity.debug);
+      addTearDown(() => logger.dispose());
 
-        final controller = _createController(logger: logger);
-        await controller.initialize();
+      final controller = _createController(logger: logger);
+      await controller.initialize();
 
-        expect(controller.logDirectoryPath, tempDir.path);
-      },
-    );
+      expect(controller.logDirectoryPath, tempDir.path);
+    });
   });
 
   group('File lifecycle commands', () {
@@ -679,55 +656,52 @@ void main() {
       );
     });
 
-    test(
-      'saveAs duplicates current database and sidecars and opens the copy',
-      () async {
-        final sourcePath = _tempDbPath();
-        final targetPath =
-            '${Directory.systemTemp.path}/phase3-saveas-${DateTime.now().microsecondsSinceEpoch}.ddb';
-        final configStore = _TrackingConfigStore();
-        final workspaceStateStore = _TrackingWorkspaceStateStore();
-        final savedQueryLibraryStore = _TrackingSavedQueryLibraryStore();
-        final controller = _createController(
-          configStore: configStore,
-          workspaceStateStore: workspaceStateStore,
-          savedQueryLibraryStore: savedQueryLibraryStore,
-        );
-        addTearDown(() async {
-          for (final path in <String>[
-            sourcePath,
-            '$sourcePath-wal',
-            '$sourcePath-shm',
-            targetPath,
-            '$targetPath-wal',
-            '$targetPath-shm',
-          ]) {
-            final file = File(path);
-            if (await file.exists()) {
-              await file.delete();
-            }
+    test('saveAs duplicates current database and sidecars and opens the copy', () async {
+      final sourcePath = _tempDbPath();
+      final targetPath =
+          '${Directory.systemTemp.path}/phase3-saveas-${DateTime.now().microsecondsSinceEpoch}.ddb';
+      final configStore = _TrackingConfigStore();
+      final workspaceStateStore = _TrackingWorkspaceStateStore();
+      final savedQueryLibraryStore = _TrackingSavedQueryLibraryStore();
+      final controller = _createController(
+        configStore: configStore,
+        workspaceStateStore: workspaceStateStore,
+        savedQueryLibraryStore: savedQueryLibraryStore,
+      );
+      addTearDown(() async {
+        for (final path in <String>[
+          sourcePath,
+          '$sourcePath-wal',
+          '$sourcePath-shm',
+          targetPath,
+          '$targetPath-wal',
+          '$targetPath-shm',
+        ]) {
+          final file = File(path);
+          if (await file.exists()) {
+            await file.delete();
           }
-        });
+        }
+      });
 
-        await controller.initialize();
-        await controller.openDatabase(sourcePath, createIfMissing: true);
-        await controller.saveActiveQuery(name: 'Recent tasks');
-        await File('$sourcePath-wal').writeAsString('wal bytes');
-        await File('$sourcePath-shm').writeAsString('shm bytes');
+      await controller.initialize();
+      await controller.openDatabase(sourcePath, createIfMissing: true);
+      await controller.saveActiveQuery(name: 'Recent tasks');
+      await File('$sourcePath-wal').writeAsString('wal bytes');
+      await File('$sourcePath-shm').writeAsString('shm bytes');
 
-        await controller.saveWorkspaceAs(targetPath);
+      await controller.saveWorkspaceAs(targetPath);
 
-        final targetState = await workspaceStateStore.load(targetPath);
-        final targetLibrary = await savedQueryLibraryStore.load(targetPath);
-        expect(controller.databasePath, targetPath);
-        expect(await File(targetPath).exists(), isTrue);
-        expect(await File('$targetPath-wal').readAsString(), 'wal bytes');
-        expect(await File('$targetPath-shm').readAsString(), 'shm bytes');
-        expect(targetState, isNotNull);
-        expect(targetLibrary.queries.single.name, 'Recent tasks');
-        expect(controller.workspaceMessage, contains('Saved workspace as'));
-      },
-    );
+      final targetState = await workspaceStateStore.load(targetPath);
+      final targetLibrary = await savedQueryLibraryStore.load(targetPath);
+      expect(controller.databasePath, targetPath);
+      expect(await File(targetPath).exists(), isTrue);
+      expect(await File('$targetPath-wal').readAsString(), 'wal bytes');
+      expect(await File('$targetPath-shm').readAsString(), 'shm bytes');
+      expect(targetState, isNotNull);
+      expect(targetLibrary.queries.single.name, 'Recent tasks');
+      expect(controller.workspaceMessage, contains('Saved workspace as'));
+    });
 
     test('close persists state and returns to an empty shell', () async {
       final dbPath = _tempDbPath();
@@ -756,24 +730,21 @@ void main() {
   });
 
   group('Branch and snapshot workflow', () {
-    test(
-      'openDatabase records unavailable native branch APIs without failing the workspace',
-      () async {
-        final dbPath = _tempDbPath();
-        final controller = _createController();
+    test('openDatabase records unavailable native branch APIs without failing the workspace', () async {
+      final dbPath = _tempDbPath();
+      final controller = _createController();
 
-        await controller.initialize();
+      await controller.initialize();
       await controller.openDatabase(dbPath, createIfMissing: true);
 
       expect(controller.databasePath, dbPath);
       expect(controller.workspaceError, isNull);
       expect(controller.canUseNativeBranchWorkflow, isFalse);
-        expect(
-          controller.branchState.nativeBranchApiUnavailableReason,
-          contains('public Dart binding API'),
-        );
-      },
-    );
+      expect(
+        controller.branchState.nativeBranchApiUnavailableReason,
+        contains('public Dart binding API'),
+      );
+    });
 
     test('loads branch state and routes dry-run/apply operations', () async {
       final dbPath = _tempDbPath();
@@ -1095,6 +1066,34 @@ void main() {
       );
     });
 
+    test('re-runs a snapshot export with explicit options', () async {
+      final gateway = FakeWorkspaceGateway();
+      final controller = _createController(gateway: gateway);
+      await controller.initialize();
+      await controller.openDatabase(_tempDbPath(), createIfMissing: true);
+
+      final ok = await controller.exportQuerySnapshot(
+        tabId: controller.activeTabId,
+        sql: 'SELECT id, title FROM tasks ORDER BY id',
+        params: const <Object?>[],
+        format: 'csv',
+        path: '/tmp/recipe.csv',
+        delimiter: ';',
+        includeHeaders: false,
+        jsonFormat: 'json',
+        jsonPretty: false,
+        jsonIncludeMetadata: false,
+      );
+
+      expect(ok, isTrue);
+      expect(gateway.lastExportPath, '/tmp/recipe.csv');
+      expect(controller.activeTab.error, isNull);
+      expect(
+        controller.activeTab.statusMessage,
+        'Exported 2 rows to /tmp/recipe.csv.',
+      );
+    });
+
     test('runTab stores query contracts before executing SQL', () async {
       final dbPath = _tempDbPath();
       final gateway = FakeWorkspaceGateway();
@@ -1147,25 +1146,22 @@ void main() {
       },
     );
 
-    test(
-      'runTab still executes SQL when describeQueryContract reports a busy worker',
-      () async {
-        final dbPath = _tempDbPath();
-        final gateway = _DescribeBusyGateway();
-        final controller = _createController(gateway: gateway);
+    test('runTab still executes SQL when describeQueryContract reports a busy worker', () async {
+      final dbPath = _tempDbPath();
+      final gateway = _DescribeBusyGateway();
+      final controller = _createController(gateway: gateway);
 
-        await controller.initialize();
-        await controller.openDatabase(dbPath, createIfMissing: true);
-        controller.updateActiveSql('SELECT id, title FROM tasks');
-        await controller.runActiveTab();
+      await controller.initialize();
+      await controller.openDatabase(dbPath, createIfMissing: true);
+      controller.updateActiveSql('SELECT id, title FROM tasks');
+      await controller.runActiveTab();
 
-        expect(gateway.describeCallCount, 1);
-        expect(gateway.runQueryCallCount, greaterThanOrEqualTo(1));
-        expect(controller.activeTab.queryContract, isNull);
-        expect(controller.activeTab.error, isNull);
-        expect(controller.activeTab.resultRows, isNotEmpty);
-      },
-    );
+      expect(gateway.describeCallCount, 1);
+      expect(gateway.runQueryCallCount, greaterThanOrEqualTo(1));
+      expect(controller.activeTab.queryContract, isNull);
+      expect(controller.activeTab.error, isNull);
+      expect(controller.activeTab.resultRows, isNotEmpty);
+    });
 
     test(
       'tableEditabilityForTab identifies editable table result sets',
@@ -1349,56 +1345,53 @@ void main() {
       },
     );
 
-    test(
-      'runTab validates parameter count before execution using the query contract',
-      () async {
-        final dbPath = _tempDbPath();
-        final gateway = _TrackingWorkspaceGateway(
-          queryContract: _makeQueryContract(
-            parameters: const <QueryParameterContract>[
-              QueryParameterContract(
-                position: 1,
-                name: r'$1',
-                typeName: 'INT64',
-                nullable: false,
-                source: 'catalog_column',
-                sourceTable: 'tasks',
-                sourceColumn: 'id',
-                diagnostics: <String>[],
-              ),
-              QueryParameterContract(
-                position: 2,
-                name: r'$2',
-                typeName: 'TEXT',
-                nullable: false,
-                source: 'catalog_column',
-                sourceTable: 'tasks',
-                sourceColumn: 'title',
-                diagnostics: <String>[],
-              ),
-            ],
-          ),
-        );
-        final controller = _createController(gateway: gateway);
+    test('runTab validates parameter count before execution using the query contract', () async {
+      final dbPath = _tempDbPath();
+      final gateway = _TrackingWorkspaceGateway(
+        queryContract: _makeQueryContract(
+          parameters: const <QueryParameterContract>[
+            QueryParameterContract(
+              position: 1,
+              name: r'$1',
+              typeName: 'INT64',
+              nullable: false,
+              source: 'catalog_column',
+              sourceTable: 'tasks',
+              sourceColumn: 'id',
+              diagnostics: <String>[],
+            ),
+            QueryParameterContract(
+              position: 2,
+              name: r'$2',
+              typeName: 'TEXT',
+              nullable: false,
+              source: 'catalog_column',
+              sourceTable: 'tasks',
+              sourceColumn: 'title',
+              diagnostics: <String>[],
+            ),
+          ],
+        ),
+      );
+      final controller = _createController(gateway: gateway);
 
-        await controller.initialize();
-        await controller.openDatabase(dbPath, createIfMissing: true);
-        controller.updateActiveSql(
-          'SELECT id FROM tasks WHERE id = \$1 AND title = \$2',
-        );
-        controller.updateActiveParameterJson('[1]');
-        await controller.runActiveTab();
+      await controller.initialize();
+      await controller.openDatabase(dbPath, createIfMissing: true);
+      controller.updateActiveSql(
+        'SELECT id FROM tasks WHERE id = \$1 AND title = \$2',
+      );
+      controller.updateActiveParameterJson('[1]');
+      await controller.runActiveTab();
 
-        expect(gateway.runQueryCallCount, 0);
-        expect(controller.activeTab.phase, QueryPhase.failed);
-        expect(
-          controller.activeTab.error?.message,
-          contains('This query expects 2 parameters'),
-        );
-        expect(controller.activeTab.queryContract, isNotNull);
-        expect(controller.activeTab.queryContract?.parameters, hasLength(2));
-      },
-    );
+      expect(gateway.runQueryCallCount, 0);
+      expect(controller.activeTab.phase, QueryPhase.failed);
+      expect(
+        controller.activeTab.error?.message,
+        contains('This query expects 2 parameters'),
+      );
+      expect(controller.activeTab.queryContract, isNotNull);
+      expect(controller.activeTab.queryContract?.parameters, hasLength(2));
+    });
 
     test('runTab validates non-nullable parameters before execution', () async {
       final dbPath = _tempDbPath();
@@ -1582,7 +1575,10 @@ void main() {
       final dbPath = _tempDbPath();
       final logger = RecordingAppLogger();
       final config = AppConfig.defaults().copyWith(
-        logging: const LoggingSettings(verbosity: LogVerbosity.debug, logDirectory: 'logs'),
+        logging: const LoggingSettings(
+          verbosity: LogVerbosity.debug,
+          logDirectory: 'logs',
+        ),
       );
       final controller = _createController(
         configStore: InMemoryConfigStore(config),
@@ -1629,74 +1625,74 @@ void main() {
   });
 
   group('Workspace persistence race', () {
-    test(
-      'a debounced save cannot write the next workspace into the previous '
-      'state file',
-      () async {
-        final store = _CapturingWorkspaceStateStore();
-        final controller = _createController(workspaceStateStore: store);
-        await controller.initialize();
+    test('a debounced save cannot write the next workspace into the previous '
+        'state file', () async {
+      final store = _CapturingWorkspaceStateStore();
+      final controller = _createController(workspaceStateStore: store);
+      await controller.initialize();
 
-        final pathA = _tempDbPath();
-        final pathB = _tempDbPath();
-        await controller.openDatabase(pathA, createIfMissing: true);
-        controller.updateActiveSql('SELECT 42 AS a');
-        await Future<void>.delayed(const Duration(milliseconds: 450));
-        expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 42 AS a');
+      final pathA = _tempDbPath();
+      final pathB = _tempDbPath();
+      await controller.openDatabase(pathA, createIfMissing: true);
+      controller.updateActiveSql('SELECT 42 AS a');
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 42 AS a');
 
-        // Schedule another debounced save, then switch workspaces before it
-        // fires. The pending timer must not write B's tabs into A's state.
-        controller.updateActiveSql('SELECT 43 AS a');
-        await controller.openDatabase(pathB, createIfMissing: true);
-        await Future<void>.delayed(const Duration(milliseconds: 450));
+      // Schedule another debounced save, then switch workspaces before it
+      // fires. The pending timer must not write B's tabs into A's state.
+      controller.updateActiveSql('SELECT 43 AS a');
+      await controller.openDatabase(pathB, createIfMissing: true);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
 
-        expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 43 AS a');
-        expect(
-          store.saved[pathA]!.tabs.single.sql,
-          isNot('SELECT 1 AS ready;'),
-          reason: 'workspace B tabs must never be persisted under workspace A',
-        );
+      expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 43 AS a');
+      expect(
+        store.saved[pathA]!.tabs.single.sql,
+        isNot('SELECT 1 AS ready;'),
+        reason: 'workspace B tabs must never be persisted under workspace A',
+      );
 
-        controller.dispose();
-      },
-    );
+      controller.dispose();
+    });
   });
 
   group('Result retention cap', () {
-    test('stops paging and releases the cursor at the configured cap', () async {
-      final gateway = _PagedGateway();
-      final configStore = InMemoryConfigStore(
-        AppConfig.defaults().copyWith(
-          defaultPageSize: 2,
-          maxLoadedResultRows: 3,
-        ),
-      );
-      final controller = _createController(
-        gateway: gateway,
-        configStore: configStore,
-      );
+    test(
+      'stops paging and releases the cursor at the configured cap',
+      () async {
+        final gateway = _PagedGateway();
+        final configStore = InMemoryConfigStore(
+          AppConfig.defaults().copyWith(
+            defaultPageSize: 2,
+            maxLoadedResultRows: 3,
+          ),
+        );
+        final controller = _createController(
+          gateway: gateway,
+          configStore: configStore,
+        );
 
-      await controller.initialize();
-      await controller.openDatabase(_tempDbPath(), createIfMissing: true);
-      controller.updateActiveSql('SELECT id FROM tasks');
-      await controller.runActiveTab();
+        await controller.initialize();
+        await controller.openDatabase(_tempDbPath(), createIfMissing: true);
+        controller.updateActiveSql('SELECT id FROM tasks');
+        await controller.runActiveTab();
 
-      expect(controller.activeTab.resultRows, hasLength(2));
-      expect(controller.activeTab.hasMoreRows, isTrue);
+        expect(controller.activeTab.resultRows, hasLength(2));
+        expect(controller.activeTab.hasMoreRows, isTrue);
 
-      await controller.fetchNextPage();
+        await controller.fetchNextPage();
 
-      expect(controller.activeTab.resultRows, hasLength(4));
-      expect(controller.activeTab.resultRowLimitReached, isTrue);
-      expect(controller.activeTab.hasMoreRows, isFalse);
-      expect(controller.activeTab.cursorId, isNull);
-      expect(gateway.cancelledCursors, contains('page-2'));
-      expect(controller.activeTab.statusMessage, contains('retention limit'));
+        expect(controller.activeTab.resultRows, hasLength(4));
+        expect(controller.activeTab.resultRowLimitReached, isTrue);
+        expect(controller.activeTab.hasMoreRows, isFalse);
+        expect(controller.activeTab.cursorId, isNull);
+        expect(gateway.cancelledCursors, contains('page-2'));
+        expect(controller.activeTab.statusMessage, contains('retention limit'));
 
-      final callsBefore = gateway.fetchNextPageCalls;
-      await controller.fetchNextPage();
-      expect(gateway.fetchNextPageCalls, callsBefore);
-    });
+        final callsBefore = gateway.fetchNextPageCalls;
+        await controller.fetchNextPage();
+        expect(gateway.fetchNextPageCalls, callsBefore);
+      },
+    );
   });
 
   group('Saved queries', () {
@@ -1762,31 +1758,28 @@ void main() {
   });
 
   group('Error handling', () {
-    test(
-      'runActiveSql maps syntax failures back to the selected statement location',
-      () async {
-        final dbPath = _tempDbPath();
-        final controller = _createController();
-        await controller.initialize();
-        await controller.openDatabase(dbPath, createIfMissing: true);
+    test('runActiveSql maps syntax failures back to the selected statement location', () async {
+      final dbPath = _tempDbPath();
+      final controller = _createController();
+      await controller.initialize();
+      await controller.openDatabase(dbPath, createIfMissing: true);
 
-        const sql =
-            'SELECT id, title FROM tasks;\nBROKEN SELECT * FROM projects;';
-        controller.updateActiveSql(sql);
+      const sql =
+          'SELECT id, title FROM tasks;\nBROKEN SELECT * FROM projects;';
+      controller.updateActiveSql(sql);
 
-        await controller.runActiveSql(
-          'BROKEN SELECT * FROM projects;',
-          bufferStartOffset: sql.indexOf('BROKEN'),
-          description: 'statement',
-        );
+      await controller.runActiveSql(
+        'BROKEN SELECT * FROM projects;',
+        bufferStartOffset: sql.indexOf('BROKEN'),
+        description: 'statement',
+      );
 
-        expect(controller.activeTab.phase, QueryPhase.failed);
-        expect(controller.activeTab.error, isNotNull);
-        expect(controller.activeTab.error!.location, isNotNull);
-        expect(controller.activeTab.error!.location!.line, 2);
-        expect(controller.activeTab.error!.location!.column, 1);
-      },
-    );
+      expect(controller.activeTab.phase, QueryPhase.failed);
+      expect(controller.activeTab.error, isNotNull);
+      expect(controller.activeTab.error!.location, isNotNull);
+      expect(controller.activeTab.error!.location!.line, 2);
+      expect(controller.activeTab.error!.location!.column, 1);
+    });
 
     test(
       'runActiveTab preserves line and column offsets after leading whitespace',
@@ -1844,7 +1837,10 @@ void main() {
         final gateway = FakeWorkspaceGateway();
         final logger = RecordingAppLogger();
         final config = AppConfig.defaults().copyWith(
-          logging: const LoggingSettings(verbosity: LogVerbosity.debug, logDirectory: 'logs'),
+          logging: const LoggingSettings(
+            verbosity: LogVerbosity.debug,
+            logDirectory: 'logs',
+          ),
         );
         final controller = _createController(
           gateway: gateway,
@@ -1977,7 +1973,10 @@ void main() {
         final gateway = FakeWorkspaceGateway();
         final logger = RecordingAppLogger();
         final config = AppConfig.defaults().copyWith(
-          logging: const LoggingSettings(verbosity: LogVerbosity.debug, logDirectory: 'logs'),
+          logging: const LoggingSettings(
+            verbosity: LogVerbosity.debug,
+            logDirectory: 'logs',
+          ),
         );
         final controller = _createController(
           gateway: gateway,
@@ -2114,91 +2113,91 @@ void main() {
   });
 
   group('Import - SQL dump', () {
-    test(
-      'sql dump import inspection loads parsed tables, warnings, and import summary',
-      () async {
-        final gateway = FakeWorkspaceGateway();
-        final logger = RecordingAppLogger();
-        final config = AppConfig.defaults().copyWith(
-          logging: const LoggingSettings(verbosity: LogVerbosity.debug, logDirectory: 'logs'),
-        );
-        final controller = _createController(
-          gateway: gateway,
-          configStore: InMemoryConfigStore(config),
-          logger: logger,
-        );
-        await controller.initialize();
+    test('sql dump import inspection loads parsed tables, warnings, and import summary', () async {
+      final gateway = FakeWorkspaceGateway();
+      final logger = RecordingAppLogger();
+      final config = AppConfig.defaults().copyWith(
+        logging: const LoggingSettings(
+          verbosity: LogVerbosity.debug,
+          logDirectory: 'logs',
+        ),
+      );
+      final controller = _createController(
+        gateway: gateway,
+        configStore: InMemoryConfigStore(config),
+        logger: logger,
+      );
+      await controller.initialize();
 
-        controller.beginSqlDumpImport();
-        await controller.loadSqlDumpImportSource('/tmp/phase6-source.sql');
+      controller.beginSqlDumpImport();
+      await controller.loadSqlDumpImportSource('/tmp/phase6-source.sql');
 
-        final session = controller.sqlDumpImportSession;
-        expect(session, isNotNull);
-        expect(session!.phase, SqlDumpImportJobPhase.ready);
-        expect(
-          session.tables.map((table) => table.sourceName),
-          contains('people'),
-        );
-        expect(session.warnings, isNotEmpty);
-        expect(session.skippedStatementCount, greaterThan(0));
-        expect(session.focusedTableDraft?.previewRows.first['name'], 'Ada');
+      final session = controller.sqlDumpImportSession;
+      expect(session, isNotNull);
+      expect(session!.phase, SqlDumpImportJobPhase.ready);
+      expect(
+        session.tables.map((table) => table.sourceName),
+        contains('people'),
+      );
+      expect(session.warnings, isNotEmpty);
+      expect(session.skippedStatementCount, greaterThan(0));
+      expect(session.focusedTableDraft?.previewRows.first['name'], 'Ada');
 
-        controller.setSqlDumpImportStep(SqlDumpImportWizardStep.transforms);
-        controller.renameSqlDumpImportTable('people', 'imported_people');
-        controller.renameSqlDumpImportColumn('people', 1, 'display_name');
-        await controller.runSqlDumpImport();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
+      controller.setSqlDumpImportStep(SqlDumpImportWizardStep.transforms);
+      controller.renameSqlDumpImportTable('people', 'imported_people');
+      controller.renameSqlDumpImportColumn('people', 1, 'display_name');
+      await controller.runSqlDumpImport();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        expect(gateway.lastSqlDumpImportRequest, isNotNull);
-        expect(
-          gateway.lastSqlDumpImportRequest!.selectedTables.first.targetName,
-          'imported_people',
-        );
-        expect(
-          gateway
-              .lastSqlDumpImportRequest!
-              .selectedTables
-              .first
-              .columns[1]
-              .targetName,
-          'display_name',
-        );
-        expect(
-          controller.sqlDumpImportSession?.phase,
-          SqlDumpImportJobPhase.completed,
-        );
-        expect(
-          controller.sqlDumpImportSession?.summary?.importedTables,
-          contains('imported_people'),
-        );
-        final sqlDumpSummary = controller.sqlDumpImportSession!.summary!;
-        final completionEntry = logger.entries.lastWhere(
-          (entry) => entry.operation == 'run_sql_dump_import',
-        );
-        final completionDetails = completionEntry.details!;
-        expect(completionEntry.category, 'import.sql_dump');
-        expect(completionEntry.rowCount, sqlDumpSummary.totalRowsCopied);
-        expect(completionEntry.elapsedNanos, greaterThan(0));
-        expect(
-          completionDetails['total_rows_copied'],
-          sqlDumpSummary.totalRowsCopied,
-        );
-        expect(
-          completionDetails['skipped_statement_count'],
-          sqlDumpSummary.skippedStatementCount,
-        );
-        expect(
-          completionDetails['rows_copied_by_table'],
-          sqlDumpSummary.rowsCopiedByTable,
-        );
-        final warningEntry = logger.entries.lastWhere(
-          (entry) => entry.operation == 'run_sql_dump_import_warnings',
-        );
-        final warningDetails = warningEntry.details!;
-        expect(warningEntry.level, LogVerbosity.warning);
-        expect(warningDetails['warning_count'], greaterThan(0));
-      },
-    );
+      expect(gateway.lastSqlDumpImportRequest, isNotNull);
+      expect(
+        gateway.lastSqlDumpImportRequest!.selectedTables.first.targetName,
+        'imported_people',
+      );
+      expect(
+        gateway
+            .lastSqlDumpImportRequest!
+            .selectedTables
+            .first
+            .columns[1]
+            .targetName,
+        'display_name',
+      );
+      expect(
+        controller.sqlDumpImportSession?.phase,
+        SqlDumpImportJobPhase.completed,
+      );
+      expect(
+        controller.sqlDumpImportSession?.summary?.importedTables,
+        contains('imported_people'),
+      );
+      final sqlDumpSummary = controller.sqlDumpImportSession!.summary!;
+      final completionEntry = logger.entries.lastWhere(
+        (entry) => entry.operation == 'run_sql_dump_import',
+      );
+      final completionDetails = completionEntry.details!;
+      expect(completionEntry.category, 'import.sql_dump');
+      expect(completionEntry.rowCount, sqlDumpSummary.totalRowsCopied);
+      expect(completionEntry.elapsedNanos, greaterThan(0));
+      expect(
+        completionDetails['total_rows_copied'],
+        sqlDumpSummary.totalRowsCopied,
+      );
+      expect(
+        completionDetails['skipped_statement_count'],
+        sqlDumpSummary.skippedStatementCount,
+      );
+      expect(
+        completionDetails['rows_copied_by_table'],
+        sqlDumpSummary.rowsCopiedByTable,
+      );
+      final warningEntry = logger.entries.lastWhere(
+        (entry) => entry.operation == 'run_sql_dump_import_warnings',
+      );
+      final warningDetails = warningEntry.details!;
+      expect(warningEntry.level, LogVerbosity.warning);
+      expect(warningDetails['warning_count'], greaterThan(0));
+    });
 
     test('sql dump import cancellation updates session state', () async {
       final gateway = FakeWorkspaceGateway()..holdSqlDumpImportOpen = true;

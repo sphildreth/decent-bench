@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'app_metadata.dart';
 
-typedef StartupNoticeHandler =
-    Future<void> Function(String title, String message);
+typedef StartupNoticeHandler = Future<void> Function(
+  String title,
+  String message,
+);
 typedef StartupOpenDatabaseHandler = Future<void> Function(String path);
 typedef StartupStartImportHandler = Future<void> Function(String path);
 
@@ -45,6 +49,38 @@ class HeadlessQualityCliOptions {
   final bool silent;
 }
 
+class HeadlessQueryCliOptions {
+  const HeadlessQueryCliOptions({
+    required this.databasePath,
+    required this.sql,
+    this.sqlFilePath,
+    this.paramsFilePath,
+    this.params = const <Object?>[],
+    this.format = 'csv',
+    this.outputPath = '-',
+    this.delimiter = ',',
+    this.includeHeaders = true,
+    this.pretty = false,
+    this.includeJsonMetadata = true,
+    this.limit,
+    this.silent = false,
+  });
+
+  final String databasePath;
+  final String sql;
+  final String? sqlFilePath;
+  final String? paramsFilePath;
+  final List<Object?> params;
+  final String format;
+  final String outputPath;
+  final String delimiter;
+  final bool includeHeaders;
+  final bool pretty;
+  final bool includeJsonMetadata;
+  final int? limit;
+  final bool silent;
+}
+
 class StartupLaunchOptions {
   const StartupLaunchOptions({
     this.openDatabasePath,
@@ -66,6 +102,7 @@ enum StartupCliBehavior {
   launchApp,
   runHeadlessImport,
   runHeadlessQuality,
+  runHeadlessQuery,
   printHelp,
   printVersion,
   printError,
@@ -77,6 +114,7 @@ class StartupCliDecision {
     this.launchOptions = const StartupLaunchOptions(),
     this.headlessImportOptions,
     this.headlessQualityOptions,
+    this.headlessQueryOptions,
     this.output,
     this.exitCode = 0,
   });
@@ -101,6 +139,13 @@ class StartupCliDecision {
         headlessQualityOptions: headlessQualityOptions,
       );
 
+  const StartupCliDecision.runHeadlessQuery(
+    HeadlessQueryCliOptions headlessQueryOptions,
+  ) : this._(
+        behavior: StartupCliBehavior.runHeadlessQuery,
+        headlessQueryOptions: headlessQueryOptions,
+      );
+
   const StartupCliDecision.printHelp(String output)
     : this._(behavior: StartupCliBehavior.printHelp, output: output);
 
@@ -118,6 +163,7 @@ class StartupCliDecision {
   final StartupLaunchOptions launchOptions;
   final HeadlessImportCliOptions? headlessImportOptions;
   final HeadlessQualityCliOptions? headlessQualityOptions;
+  final HeadlessQueryCliOptions? headlessQueryOptions;
   final String? output;
   final int exitCode;
 
@@ -144,6 +190,22 @@ StartupCliDecision parseStartupCliDecision(List<String> rawArgs) {
       return StartupCliDecision.printHelp(parsedQuality.output!);
     }
     return StartupCliDecision.runHeadlessQuality(parsedQuality.options!);
+  }
+
+  if (firstCommand == 'query') {
+    final parsedQuery = _parseHeadlessQueryCliArguments(
+      rawArgs.skipWhile((argument) => argument.trim().isEmpty).skip(1).toList(),
+    );
+    final queryErrorMessage = parsedQuery.errorMessage?.trim();
+    if (queryErrorMessage != null && queryErrorMessage.isNotEmpty) {
+      return StartupCliDecision.printError(
+        '$queryErrorMessage\n\nUse `dbench query --help` for usage.',
+      );
+    }
+    if (parsedQuery.output != null) {
+      return StartupCliDecision.printHelp(parsedQuery.output!);
+    }
+    return StartupCliDecision.runHeadlessQuery(parsedQuery.options!);
   }
 
   for (final rawArg in rawArgs) {
@@ -241,6 +303,8 @@ String buildStartupHelpText() {
       '      Suppress headless progress output. Only valid with --in and --out.\n'
       '  quality\n'
       '      Run a headless data quality profile and export a quality report. Use `dbench quality --help` for quality-specific flags.\n'
+      '  query\n'
+      '      Run a headless SQL query and export its results. Use `dbench query --help` for query-specific flags.\n'
       '\n'
       'Examples:\n'
       '  dbench\n'
@@ -250,13 +314,14 @@ String buildStartupHelpText() {
       '  dbench --in /path/to/source.xlsx --out /tmp/import.ddb\n'
       '  dbench --in /path/to/source.sqlite --out /tmp/import.ddb --plan /tmp/import-plan.json\n'
       '  dbench quality --database /tmp/workspace.ddb --profile /tmp/profile.toml --out /tmp/quality-report.json --format json\n'
+      '  dbench query --database /tmp/workspace.ddb --sql "SELECT * FROM tasks" --format csv --out /tmp/tasks.csv\n'
       '\n'
       'Notes:\n'
       '  Passing a .ddb path opens that database in the desktop UI.\n'
       '  `--import` always opens the interactive import wizard.\n'
       '  `--in`/`--out` are reserved for headless import.\n'
       '  Headless import writes progress to stderr and a final JSON summary to stdout.\n'
-      '  `--plan` is reserved for future plan-file execution and is not implemented yet.';
+      '  `--plan` applies import options, table targets, and native type mappings from the plan file.';
 }
 
 String buildStartupCliErrorText(String message) {
@@ -752,8 +817,7 @@ _ParsedStartupCliArguments _parseStartupCliArguments(List<String> rawArgs) {
   if (errorMessage == null &&
       openDatabasePath != null &&
       (sawImportFlag || hasHeadlessArgs)) {
-    errorMessage =
-        'A positional .ddb path cannot be combined with `--import` or headless import flags.';
+    errorMessage = 'A positional .ddb path cannot be combined with `--import` or headless import flags.';
   }
   if (errorMessage == null &&
       headlessInputPath == null &&
@@ -801,4 +865,219 @@ _ParsedStartupCliArguments _parseStartupCliArguments(List<String> rawArgs) {
   }
 
   return _ParsedStartupCliArguments(launchOptions: launchOptions);
+}
+
+class _ParsedHeadlessQueryCliArguments {
+  const _ParsedHeadlessQueryCliArguments({
+    this.options,
+    this.output,
+    this.errorMessage,
+  });
+
+  final HeadlessQueryCliOptions? options;
+  final String? output;
+  final String? errorMessage;
+}
+
+_ParsedHeadlessQueryCliArguments _parseHeadlessQueryCliArguments(
+  List<String> rawArgs,
+) {
+  // Expand `--flag=value` into two arguments so the parser has one shape to
+  // handle. Only the first `=` after a long flag is split, so SQL values that
+  // contain `=` survive.
+  final args = <String>[];
+  for (final rawArg in rawArgs) {
+    final argument = rawArg.trim();
+    if (argument.startsWith('--')) {
+      final equalsIndex = argument.indexOf('=');
+      if (equalsIndex > 2) {
+        args.add(argument.substring(0, equalsIndex));
+        args.add(argument.substring(equalsIndex + 1));
+        continue;
+      }
+    }
+    args.add(argument);
+  }
+
+  String? databasePath;
+  String? sql;
+  String? sqlFilePath;
+  String? paramsFilePath;
+  var format = 'csv';
+  var outputPath = '-';
+  var delimiter = ',';
+  var includeHeaders = true;
+  var pretty = false;
+  var includeJsonMetadata = true;
+  var silent = false;
+  int? limit;
+  final params = <Object?>[];
+  String? errorMessage;
+
+  for (var index = 0; index < args.length; index++) {
+    final argument = args[index];
+    if (argument.isEmpty) {
+      continue;
+    }
+    if (argument == '--help' || argument == '-h') {
+      return _ParsedHeadlessQueryCliArguments(
+        output: buildHeadlessQueryHelpText(),
+      );
+    }
+
+    String? readValue(String flagName) {
+      final nextIndex = index + 1;
+      if (nextIndex >= args.length) {
+        errorMessage ??= '`$flagName` expects a value.';
+        return null;
+      }
+      final value = args[nextIndex].trim();
+      if (value.isEmpty) {
+        errorMessage ??= '`$flagName` expects a value.';
+        return null;
+      }
+      index = nextIndex;
+      return value;
+    }
+
+    switch (argument) {
+      case '--database':
+      case '--in':
+        if (databasePath != null) {
+          errorMessage ??= '`$argument` can only be specified once.';
+          continue;
+        }
+        databasePath = readValue(argument);
+      case '--sql':
+        if (sql != null) {
+          errorMessage ??= '`--sql` can only be specified once.';
+          continue;
+        }
+        sql = readValue('--sql');
+      case '--sql-file':
+        if (sqlFilePath != null) {
+          errorMessage ??= '`--sql-file` can only be specified once.';
+          continue;
+        }
+        sqlFilePath = readValue('--sql-file');
+      case '--params-file':
+        if (paramsFilePath != null) {
+          errorMessage ??= '`--params-file` can only be specified once.';
+          continue;
+        }
+        paramsFilePath = readValue('--params-file');
+      case '--param':
+        final raw = readValue('--param');
+        if (raw == null) {
+          continue;
+        }
+        try {
+          params.add(jsonDecode(raw));
+        } on FormatException {
+          errorMessage ??= '`--param` expects JSON, got `$raw`.';
+        }
+      case '--format':
+        format = (readValue('--format') ?? format).toLowerCase();
+      case '--out':
+        outputPath = readValue('--out') ?? outputPath;
+      case '--delimiter':
+        delimiter = readValue('--delimiter') ?? delimiter;
+        if (delimiter.isEmpty) {
+          errorMessage ??= '`--delimiter` must not be empty.';
+        }
+      case '--limit':
+        final raw = readValue('--limit');
+        if (raw == null) {
+          continue;
+        }
+        final parsed = int.tryParse(raw);
+        if (parsed == null || parsed < 0) {
+          errorMessage ??= '`--limit` expects a non-negative integer.';
+        } else {
+          limit = parsed;
+        }
+      case '--no-headers':
+        includeHeaders = false;
+      case '--pretty':
+        pretty = true;
+      case '--no-json-metadata':
+        includeJsonMetadata = false;
+      case '--silent':
+        silent = true;
+      default:
+        errorMessage ??= 'Unknown query flag `$argument`.';
+    }
+  }
+
+  if (errorMessage == null && (databasePath == null || databasePath.isEmpty)) {
+    errorMessage = '`dbench query` requires `--database <path.ddb>`.';
+  }
+  final hasSql = sql != null && sql.trim().isNotEmpty;
+  final hasSqlFile = sqlFilePath != null && sqlFilePath.trim().isNotEmpty;
+  if (errorMessage == null && hasSql == hasSqlFile) {
+    errorMessage =
+        '`dbench query` requires exactly one of `--sql` or `--sql-file`.';
+  }
+  if (errorMessage == null &&
+      !const <String>{'csv', 'json', 'ndjson', 'excel'}.contains(format)) {
+    errorMessage = '`--format` must be csv, json, ndjson, or excel.';
+  }
+  if (errorMessage == null && format == 'excel' && outputPath == '-') {
+    errorMessage = '`--format excel` requires a file destination via `--out`.';
+  }
+  if (errorMessage == null && paramsFilePath != null && params.isNotEmpty) {
+    errorMessage = '`--params-file` cannot be combined with `--param`.';
+  }
+
+  if (errorMessage != null) {
+    return _ParsedHeadlessQueryCliArguments(errorMessage: errorMessage);
+  }
+  return _ParsedHeadlessQueryCliArguments(
+    options: HeadlessQueryCliOptions(
+      databasePath: databasePath!,
+      sql: sql ?? '',
+      sqlFilePath: hasSqlFile ? sqlFilePath : null,
+      paramsFilePath: paramsFilePath,
+      params: params,
+      format: format,
+      outputPath: outputPath,
+      delimiter: delimiter,
+      includeHeaders: includeHeaders,
+      pretty: pretty,
+      includeJsonMetadata: includeJsonMetadata,
+      limit: limit,
+      silent: silent,
+    ),
+  );
+}
+
+String buildHeadlessQueryHelpText() {
+  return '$kDecentBenchDisplayName $kDecentBenchVersion\n'
+      '\n'
+      'Usage:\n'
+      '  dbench query --database <workspace.ddb> (--sql <sql> | --sql-file <path>)\n'
+      '               [--param <json>]... [--params-file <path>]\n'
+      '               [--format csv|json|ndjson|excel] [--out <path>|-]\n'
+      '               [--delimiter <char>] [--no-headers] [--pretty]\n'
+      '               [--no-json-metadata] [--limit <n>] [--silent]\n'
+      '\n'
+      'Required flags:\n'
+      '  --database <path.ddb>   Database to query (--in is accepted as an alias).\n'
+      '  --sql <sql>             SQL text to execute.\n'
+      '  --sql-file <path>       Read the SQL text from a file (UTF-8).\n'
+      '\n'
+      'Options:\n'
+      '  --param <json>          Bind one JSON scalar or array. Repeatable, in order.\n'
+      '  --params-file <path>    Read a JSON array of parameters from a file.\n'
+      '  --format <name>         csv (default), json, ndjson, or excel.\n'
+      '  --out <path|->          Destination file; `-` streams to stdout (default).\n'
+      '  --delimiter <char>      CSV delimiter. Defaults to `,`.\n'
+      '  --no-headers            Omit the CSV/Excel header row.\n'
+      '  --pretty                Pretty-print JSON rows.\n'
+      '  --no-json-metadata      Omit the JSON metadata block.\n'
+      '  --limit <n>             Stop after n rows.\n'
+      '  --silent                Suppress progress output.\n'
+      '\n'
+      'Exit codes:\n'
+      '  0 success, 1 query/export/runtime failure, 2 usage error.\n';
 }

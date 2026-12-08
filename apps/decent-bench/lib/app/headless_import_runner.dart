@@ -9,6 +9,7 @@ import '../features/workspace/infrastructure/decentdb_migration_service.dart';
 
 import '../features/import/application/import_manager.dart';
 import '../features/import/domain/import_models.dart';
+import '../features/import/domain/recipe_models.dart';
 import '../features/import/infrastructure/import_execution_service.dart';
 import '../features/import/infrastructure/import_preview_service.dart';
 import '../features/import_modules/infrastructure/import_module_option_defaults.dart';
@@ -147,9 +148,7 @@ Future<int> runHeadlessImportCli(
     ImportExportProfileDocument? profileDocument;
     if (options.planPath != null) {
       try {
-        profileDocument = await ImportExportProfileDocument.loadFile(
-          options.planPath!,
-        );
+        profileDocument = await _loadPlanDocument(options.planPath!);
       } on FormatException catch (error) {
         writeStderr('Invalid import/export profile: ${error.message}');
         return 2;
@@ -218,6 +217,7 @@ Future<int> runHeadlessImportCli(
         silent: options.silent,
         writeStderr: writeStderr,
         libraryResolver: resolver,
+        plannedImport: profileDocument?.importPlan,
       ),
       ImportImplementationKind.legacyWizard => await _runLegacyHeadlessImport(
         source: resolved,
@@ -316,8 +316,18 @@ Future<HeadlessImportCliReport> _runGenericHeadlessImport({
   required bool silent,
   required HeadlessImportLineWriter writeStderr,
   required NativeLibraryResolver libraryResolver,
+  ImportPlanProfile? plannedImport,
 }) async {
-  final options = defaultGenericImportOptionsForModule(source.format.key);
+  final baseOptions = defaultGenericImportOptionsForModule(source.format.key);
+  final plannedDelimiter = plannedImport?.delimiter?.trim();
+  final options = plannedImport == null
+      ? baseOptions
+      : baseOptions.copyWith(
+          headerRow: plannedImport.headerRow,
+          delimiter: plannedDelimiter == null || plannedDelimiter.isEmpty
+              ? null
+              : plannedDelimiter,
+        );
   final inspection = await previewService.inspect(
     sourcePath: source.resolvedSourcePath,
     format: source.format,
@@ -334,6 +344,13 @@ Future<HeadlessImportCliReport> _runGenericHeadlessImport({
     }
   }
 
+  final tables = _applyImportPlanToTables(
+    inspection.tables,
+    plannedImport,
+    writeStderr: writeStderr,
+    silent: silent,
+  );
+
   final request = GenericImportRequest(
     jobId: _createHeadlessJobId('generic'),
     sourcePath: source.resolvedSourcePath,
@@ -341,8 +358,8 @@ Future<HeadlessImportCliReport> _runGenericHeadlessImport({
     importIntoExistingTarget: false,
     replaceExistingTarget: true,
     formatKey: source.format.key,
-    options: inspection.options,
-    tables: inspection.tables,
+    options: options,
+    tables: tables,
   );
   final summary = await _consumeGenericImport(
     executionService.execute(request: request),
@@ -364,6 +381,74 @@ Future<HeadlessImportCliReport> _runGenericHeadlessImport({
     rolledBack: summary.rolledBack,
     libraryResolver: libraryResolver,
   );
+}
+
+List<ImportTableDraft> _applyImportPlanToTables(
+  List<ImportTableDraft> tables,
+  ImportPlanProfile? plan, {
+  required HeadlessImportLineWriter writeStderr,
+  required bool silent,
+}) {
+  if (plan == null) {
+    return tables;
+  }
+  final sourceNames = <String>{for (final table in tables) table.sourceName};
+  final sourceIds = <String>{for (final table in tables) table.sourceId};
+  for (final key in plan.tableTargets.keys) {
+    if (!sourceNames.contains(key) && !sourceIds.contains(key) && !silent) {
+      writeStderr(
+        'Warning: import plan table target `$key` did not match any source table.',
+      );
+    }
+  }
+  final columnNames = <String>{
+    for (final table in tables)
+      for (final column in table.columns) column.sourceName,
+  };
+  for (final key in plan.nativeTypeMappings.keys) {
+    if (!columnNames.contains(key) && !silent) {
+      writeStderr(
+        'Warning: import plan type mapping `$key` did not match any source column.',
+      );
+    }
+  }
+  return <ImportTableDraft>[
+    for (final table in tables)
+      table.copyWith(
+        targetName: _applyPlannedTargetName(table, plan),
+        columns: <ImportColumnDraft>[
+          for (final column in table.columns)
+            column.copyWith(
+              targetType:
+                  plan.nativeTypeMappings[column.sourceName]
+                          ?.trim()
+                          .isNotEmpty ==
+                      true
+                  ? plan.nativeTypeMappings[column.sourceName]!.trim()
+                  : column.targetType,
+            ),
+        ],
+      ),
+  ];
+}
+
+String _applyPlannedTargetName(ImportTableDraft table, ImportPlanProfile plan) {
+  final byName = plan.tableTargets[table.sourceName]?.trim();
+  if (byName != null && byName.isNotEmpty) {
+    return byName;
+  }
+  // CSV and other file-backed sources use the file name (with extension) as
+  // their source name; accept the stem too so plans can say "customers_basic".
+  final byStem = plan.tableTargets[p.basenameWithoutExtension(table.sourceName)]
+      ?.trim();
+  if (byStem != null && byStem.isNotEmpty) {
+    return byStem;
+  }
+  final byId = plan.tableTargets[table.sourceId]?.trim();
+  if (byId != null && byId.isNotEmpty) {
+    return byId;
+  }
+  return table.targetName;
 }
 
 Future<HeadlessImportCliReport> _runLegacyHeadlessImport({
@@ -794,4 +879,49 @@ String _formatProgressLine({
 }) {
   final cleanLabel = label.trim().isEmpty ? 'item' : label;
   return '[$completed/$total] $cleanLabel $copied/$rowCount rows - $message';
+}
+
+/// Loads either a compact plan document or a portable single import recipe.
+Future<ImportExportProfileDocument> _loadPlanDocument(String path) async {
+  final file = File(path);
+  if (!await file.exists()) {
+    throw FormatException('Profile file not found: $path');
+  }
+  final decoded = jsonDecode(await file.readAsString());
+  if (decoded is! Map) {
+    throw const FormatException('Profile document must be a JSON object.');
+  }
+  final map = decoded.map((key, value) => MapEntry(key.toString(), value));
+  if (map['recipe'] is Map) {
+    final recipe = RecipeDocument.fromJson(map).importRecipe;
+    if (recipe == null) {
+      throw const FormatException(
+        'Recipe document does not contain an import recipe.',
+      );
+    }
+    return ImportExportProfileDocument(
+      configVersion: ImportExportProfileDocument.currentVersion,
+      importPlan: _recipeToPlanProfile(recipe),
+      exportProfiles: const <ExportProfile>[],
+    );
+  }
+  return ImportExportProfileDocument.fromJson(map);
+}
+
+ImportPlanProfile _recipeToPlanProfile(ImportRecipe recipe) {
+  return ImportPlanProfile(
+    name: recipe.name,
+    sourceFormat: recipe.formatKey.name,
+    headerRow: recipe.options.headerRow,
+    delimiter: recipe.options.delimiter,
+    nativeTypeMappings: <String, String>{
+      for (final table in recipe.tables)
+        for (final column in table.columns)
+          column.sourceName: column.targetType,
+    },
+    tableTargets: <String, String>{
+      for (final table in recipe.tables)
+        if (table.selected) table.sourceName: table.targetName,
+    },
+  );
 }

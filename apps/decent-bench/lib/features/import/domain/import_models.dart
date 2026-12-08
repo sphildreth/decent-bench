@@ -749,11 +749,15 @@ class GenericImportDialogResult {
     required this.targetPath,
     required this.summary,
     this.runQualityAfterImport = false,
+    this.request,
   });
 
   final String targetPath;
   final GenericImportSummary summary;
   final bool runQualityAfterImport;
+
+  /// The exact request that produced [summary], used to persist a recipe.
+  final GenericImportRequest? request;
 }
 
 String placeholderForTargetType(String targetType, int index) {

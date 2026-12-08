@@ -16,8 +16,12 @@ import '../../../app/app_metadata.dart';
 import '../../../app/startup_launch_options.dart';
 import '../../../app/theme_system/theme_manager.dart';
 import '../../import/application/import_manager.dart';
+import '../../import/domain/batch_import_models.dart';
 import '../../import/domain/import_models.dart';
+import '../../import/domain/recipe_models.dart';
+import '../../import/infrastructure/recipe_library_store.dart';
 import '../../import_modules/domain/import_module_manifest.dart';
+import '../../import/presentation/batch_import_dialog.dart';
 import '../../import/presentation/generic_import_dialog.dart';
 import '../../import/presentation/import_archive_chooser_dialog.dart';
 import '../application/branch_controller.dart';
@@ -53,6 +57,7 @@ import 'help/help_center_dialog.dart';
 import 'ms_sql_bak_import_dialog.dart';
 import 'log_viewer_dialog.dart';
 import 'preferences_dialog.dart';
+import 'table_diff_dialog.dart';
 import 'quality/data_quality_dashboard.dart';
 import 'quality/quality_report_export_dialog.dart';
 import 'quality/validation_profile_editor.dart';
@@ -159,6 +164,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       const SqlAutocompleteEngine();
   final SqlFormatter _sqlFormatter = const SqlFormatter();
   final ImportManager _importManager = ImportManager();
+  final RecipeLibraryStore _recipeStore = FileRecipeLibraryStore();
+  RecipeLibrary _recipeLibrary = RecipeLibrary.empty;
+  String? _recipeDatabasePath;
+  bool _recipeLoadScheduled = false;
   final DecentDbMigrationService _migrationService = DecentDbMigrationService();
   late final DecentDbWebConsoleService _webConsoleService =
       widget.webConsoleService ?? DecentDbWebConsoleService();
@@ -290,6 +299,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         final controller = widget.controller;
         _hydrateShellPreferencesIfReady(controller);
         _scheduleStartupLaunchIfReady(controller);
+        _scheduleRecipeLibraryLoad(controller.databasePath);
         final activeTab = controller.activeTab;
         _syncControllers(controller, activeTab);
 
@@ -2841,14 +2851,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           id: 'import_rerun_last',
           label: 'Re-run Last Import',
           icon: Icons.restart_alt_outlined,
-          onInvoke: () async {},
-          enabled: false,
+          onInvoke: _rerunLastImport,
+          enabled:
+              controller.hasOpenDatabase &&
+              _recipeLibrary.mostRecentImport != null,
         ),
         command(
           id: 'import_open_wizard',
           label: 'Open Import Wizard...',
           icon: Icons.file_open_outlined,
           onInvoke: _showImportChooser,
+        ),
+        command(
+          id: 'import_batch',
+          label: 'Import Files...',
+          icon: Icons.library_add_outlined,
+          onInvoke: _showBatchImportPicker,
         ),
         command(
           id: 'export_results_csv',
@@ -2896,8 +2914,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           id: 'export_rerun_last',
           label: 'Re-run Last Export',
           icon: Icons.replay_outlined,
-          onInvoke: () async {},
-          enabled: false,
+          onInvoke: _rerunLastExport,
+          enabled:
+              controller.hasOpenDatabase &&
+              _recipeLibrary.mostRecentExport != null,
         ),
         command(
           id: 'view_reset_layout',
@@ -3050,6 +3070,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           enabled:
               controller.hasOpenDatabase &&
               controller.dataQuality.currentRun != null,
+        ),
+        command(
+          id: 'tools_compare_tables',
+          label: 'Compare Tables...',
+          icon: Icons.compare_arrows_outlined,
+          onInvoke: _showTableDiffDialog,
+          enabled: controller.hasOpenDatabase,
         ),
         command(
           id: 'tools_query_history',
@@ -3509,6 +3536,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<void> _showGenericImportDialog({
     required String sourcePath,
     required ImportFormatDefinition format,
+    ImportRecipe? replayRecipe,
   }) async {
     setState(() {
       _genericImportOpen = true;
@@ -3520,6 +3548,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         initialSourcePath: sourcePath,
         initialFormat: format,
         logger: widget.controller.logger,
+        currentSchema: widget.controller.schema,
+        replayRequest: replayRecipe?.toRequest(
+          jobId: DateTime.now().microsecondsSinceEpoch.toString(),
+        ),
       ),
     );
     if (!mounted) {
@@ -3529,26 +3561,336 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _genericImportOpen = false;
     });
     if (result != null) {
-      if (!result.summary.rolledBack) {
-        await widget.controller.dataQuality.recordImportReconciliation(
-          _genericImportReconciliation(result.summary),
-          targetDatabasePath: result.targetPath,
-        );
-      }
-      await widget.controller.openDatabase(
-        result.targetPath,
-        createIfMissing: false,
+      await _handleGenericImportResult(result);
+    }
+  }
+
+  Future<void> _handleGenericImportResult(
+    GenericImportDialogResult result,
+  ) async {
+    if (!result.summary.rolledBack) {
+      await widget.controller.dataQuality.recordImportReconciliation(
+        _genericImportReconciliation(result.summary),
+        targetDatabasePath: result.targetPath,
       );
-      if (result.runQualityAfterImport) {
-        widget.controller.dataQuality.selectTable(null);
-        await widget.controller.dataQuality.startRun();
-        if (mounted) {
-          setState(() {
-            _navigationPaneMode = _NavigationPaneMode.quality;
-          });
-        }
+    }
+    await widget.controller.openDatabase(
+      result.targetPath,
+      createIfMissing: false,
+    );
+    if (!result.summary.rolledBack) {
+      // Record after the workspace switch so the recipe lands in the library
+      // for the database that was just imported into.
+      await _recordImportRecipe(result);
+    }
+    if (result.runQualityAfterImport) {
+      widget.controller.dataQuality.selectTable(null);
+      await widget.controller.dataQuality.startRun();
+      if (mounted) {
+        setState(() {
+          _navigationPaneMode = _NavigationPaneMode.quality;
+        });
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Import/export recipes (ADR-0068)
+  // ---------------------------------------------------------------------------
+
+  void _scheduleRecipeLibraryLoad(String? databasePath) {
+    if (databasePath == _recipeDatabasePath || _recipeLoadScheduled) {
+      return;
+    }
+    _recipeLoadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _recipeLoadScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      if (databasePath != widget.controller.databasePath) {
+        return;
+      }
+      unawaited(_loadRecipeLibrary(databasePath));
+    });
+  }
+
+  Future<void> _loadRecipeLibrary(String? databasePath) async {
+    if (databasePath == null) {
+      if (_recipeLibrary.imports.isNotEmpty ||
+          _recipeLibrary.exports.isNotEmpty) {
+        setState(() {
+          _recipeLibrary = RecipeLibrary.empty;
+          _recipeDatabasePath = null;
+        });
+      }
+      return;
+    }
+    try {
+      final library = await _recipeStore.load(databasePath);
+      if (!mounted || widget.controller.databasePath != databasePath) {
+        return;
+      }
+      setState(() {
+        _recipeLibrary = library;
+        _recipeDatabasePath = databasePath;
+      });
+    } catch (error) {
+      widget.controller.logger.warning(
+        category: 'recipes',
+        operation: 'load_recipe_library',
+        message: 'Could not load the recipe library.',
+        error: error,
+        databasePath: databasePath,
+      );
+    }
+  }
+
+  Future<void> _upsertExportRecipe(ExportRecipe recipe) async {
+    final databasePath = widget.controller.databasePath;
+    if (databasePath == null) {
+      return;
+    }
+    try {
+      final library = await _recipeStore.load(databasePath);
+      await _recipeStore.save(databasePath, library.upsertExport(recipe));
+    } catch (error) {
+      widget.controller.logger.warning(
+        category: 'recipes',
+        operation: 'save_export_recipe',
+        message: 'Could not save the export recipe.',
+        error: error,
+        databasePath: databasePath,
+      );
+      return;
+    }
+    await _loadRecipeLibrary(databasePath);
+  }
+
+  Future<void> _recordImportRecipe(GenericImportDialogResult result) async {
+    final request = result.request;
+    if (request == null) {
+      return;
+    }
+    ImportSourceFingerprint? fingerprint;
+    try {
+      fingerprint = await ImportSourceFingerprint.compute(request.sourcePath);
+    } catch (_) {
+      fingerprint = null;
+    }
+    final recipe = ImportRecipe.fromRequest(
+      request,
+      // Stable per source/target pair so repeated imports replace rather than
+      // accumulate recipes in the workspace library.
+      id:
+          'import-${request.formatKey.name}-'
+          '${request.sourcePath.hashCode}-${request.targetPath.hashCode}',
+      runQualityAfterImport: result.runQualityAfterImport,
+      sourceFingerprint: fingerprint,
+      targetSchemaFingerprint:
+          widget.controller.toolingMetadata?.schemaFingerprint,
+    );
+    final targetPath = result.targetPath;
+    try {
+      final library = await _recipeStore.load(targetPath);
+      await _recipeStore.save(targetPath, library.upsertImport(recipe));
+    } catch (error) {
+      widget.controller.logger.warning(
+        category: 'recipes',
+        operation: 'save_import_recipe',
+        message: 'Could not save the import recipe.',
+        error: error,
+        databasePath: targetPath,
+      );
+      return;
+    }
+    if (widget.controller.databasePath == targetPath) {
+      await _loadRecipeLibrary(targetPath);
+    }
+  }
+
+  Future<void> _rememberExportRecipe({
+    required String format,
+    required String path,
+    required String sql,
+    required List<Object?> params,
+    String delimiter = ',',
+    bool includeHeaders = true,
+    String jsonFormat = 'json',
+    bool jsonPretty = false,
+    bool jsonIncludeMetadata = true,
+    int? rowCount,
+  }) async {
+    final controller = widget.controller;
+    final now = DateTime.now().toUtc();
+    final recipe = ExportRecipe(
+      // Stable per tab/destination so re-exporting replaces the previous entry.
+      id: 'export-${controller.activeTabId}-${path.hashCode}',
+      name: controller.activeTab.title,
+      createdAt: now,
+      updatedAt: now,
+      format: format,
+      jsonFormat: jsonFormat,
+      destinationPath: path,
+      sql: sql,
+      params: params,
+      delimiter: delimiter,
+      includeHeaders: includeHeaders,
+      jsonPretty: jsonPretty,
+      jsonIncludeMetadata: jsonIncludeMetadata,
+      rowCount: rowCount,
+      sourceDatabasePath: controller.databasePath,
+      schemaFingerprint: controller.toolingMetadata?.schemaFingerprint,
+    );
+    await _upsertExportRecipe(recipe);
+  }
+
+  Future<void> _rerunLastImport() async {
+    final recipe = _recipeLibrary.mostRecentImport;
+    if (recipe == null) {
+      await _showInfoDialog(
+        'Re-run Last Import',
+        'No import recipe has been saved for this workspace yet.',
+      );
+      return;
+    }
+    final issues = await recipe.validate(
+      currentSchemaFingerprint:
+          widget.controller.toolingMetadata?.schemaFingerprint,
+    );
+    if (issues.isNotEmpty) {
+      await _showRecipeIssues('Re-run Last Import', issues);
+      return;
+    }
+    if (recipe.isWizard) {
+      await _startImportFromPath(recipe.sourcePath);
+      return;
+    }
+    if (await File(recipe.targetPath).exists()) {
+      final confirmed = await _confirmRecipeAction(
+        title: 'Re-run Last Import',
+        message:
+            'Re-running this import recreates ${recipe.targetPath} from '
+            '${recipe.sourcePath}. The current database file on disk will be '
+            'replaced and any changes made since the last import will be lost.',
+        confirmLabel: 'Re-run Import',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    final detection = await _importManager.detectSource(recipe.sourcePath);
+    if (!mounted) {
+      return;
+    }
+    if (detection.format.implementationKind !=
+        ImportImplementationKind.genericWizard) {
+      await _startImportFromPath(recipe.sourcePath);
+      return;
+    }
+    await _showGenericImportDialog(
+      sourcePath: recipe.sourcePath,
+      format: detection.format,
+      replayRecipe: recipe,
+    );
+  }
+
+  Future<void> _rerunLastExport() async {
+    final recipe = _recipeLibrary.mostRecentExport;
+    if (recipe == null) {
+      await _showInfoDialog(
+        'Re-run Last Export',
+        'No export recipe has been saved for this workspace yet.',
+      );
+      return;
+    }
+    final issues = recipe.validate();
+    if (issues.isNotEmpty) {
+      await _showRecipeIssues('Re-run Last Export', issues);
+      return;
+    }
+    if (await File(recipe.destinationPath).exists()) {
+      final confirmed = await _confirmRecipeAction(
+        title: 'Re-run Last Export',
+        message:
+            'This overwrites ${recipe.destinationPath} with a fresh export of '
+            'the recorded query.',
+        confirmLabel: 'Overwrite and Export',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    final ok = await widget.controller.exportQuerySnapshot(
+      tabId: widget.controller.activeTabId,
+      sql: recipe.sql,
+      params: recipe.params,
+      format: recipe.format,
+      path: recipe.destinationPath,
+      delimiter: recipe.delimiter,
+      includeHeaders: recipe.includeHeaders,
+      jsonFormat: recipe.jsonFormat,
+      jsonPretty: recipe.jsonPretty,
+      jsonIncludeMetadata: recipe.jsonIncludeMetadata,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (!ok) {
+      await _showInfoDialog(
+        'Re-run Last Export',
+        widget.controller.activeTab.error?.message ?? 'The export failed.',
+      );
+      return;
+    }
+    await _rememberExportRecipe(
+      format: recipe.format,
+      path: recipe.destinationPath,
+      sql: recipe.sql,
+      params: recipe.params,
+      delimiter: recipe.delimiter,
+      includeHeaders: recipe.includeHeaders,
+      jsonFormat: recipe.jsonFormat,
+      jsonPretty: recipe.jsonPretty,
+      jsonIncludeMetadata: recipe.jsonIncludeMetadata,
+    );
+  }
+
+  Future<void> _showRecipeIssues(
+    String title,
+    List<RecipeValidationIssue> issues,
+  ) {
+    return _showInfoDialog(
+      title,
+      issues.map((issue) => '• ${issue.message}').join('\n\n'),
+    );
+  }
+
+  Future<bool> _confirmRecipeAction({
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: Text(title),
+          content: SizedBox(width: 520, child: Text(message)),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(confirmLabel),
+            ),
+          ],
+        );
+      },
+    );
+    return confirmed ?? false;
   }
 
   Future<void> _showImportChooser() async {
@@ -3845,7 +4187,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     controller.updateActiveExportPath(result.path);
     await controller.updateCsvDelimiter(result.delimiter);
     await controller.updateCsvIncludeHeaders(result.includeHeaders);
+    final sql = activeTab.lastSql;
+    final params = activeTab.lastParams;
     await controller.exportCurrentQuery();
+    if (sql != null && controller.activeTab.error == null) {
+      await _rememberExportRecipe(
+        format: 'csv',
+        path: result.path,
+        sql: sql,
+        params: params,
+        delimiter: result.delimiter,
+        includeHeaders: result.includeHeaders,
+      );
+    }
   }
 
   Future<void> _showJsonExportDialog() async {
@@ -3885,12 +4239,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
 
     controller.updateActiveExportPath(result.path);
+    final sql = activeTab.lastSql;
+    final params = activeTab.lastParams;
     await controller.exportCurrentQueryAsJson(
       path: result.path,
       format: result.format,
       pretty: result.pretty,
       includeMetadata: result.includeMetadata,
     );
+    if (sql != null && controller.activeTab.error == null) {
+      await _rememberExportRecipe(
+        format: 'json',
+        path: result.path,
+        sql: sql,
+        params: params,
+        jsonFormat: result.format,
+        jsonPretty: result.pretty,
+        jsonIncludeMetadata: result.includeMetadata,
+      );
+    }
   }
 
   Future<void> _showExcelExportDialog() async {
@@ -3934,10 +4301,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
 
     controller.updateActiveExportPath(result.path);
+    final sql = activeTab.lastSql;
+    final params = activeTab.lastParams;
     await controller.exportCurrentQueryAsExcel(
       path: result.path,
       includeHeaders: result.includeHeaders,
     );
+    if (sql != null && controller.activeTab.error == null) {
+      await _rememberExportRecipe(
+        format: 'excel',
+        path: result.path,
+        sql: sql,
+        params: params,
+        includeHeaders: result.includeHeaders,
+      );
+    }
   }
 
   Future<void> _showExportTableDialog() async {
@@ -4183,7 +4561,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   Future<void> _handleIncomingFiles(Iterable<String> rawPaths) async {
-    final decision = decideWorkspaceIncomingFiles(rawPaths);
+    final paths = rawPaths
+        .map((rawPath) => rawPath.trim())
+        .where((rawPath) => rawPath.isNotEmpty)
+        .toList(growable: false);
+    if (paths.length > 1) {
+      await _showBatchImportDialog(paths);
+      return;
+    }
+    final decision = decideWorkspaceIncomingFiles(paths);
     final path = decision.primaryPath;
     if (path == null) {
       await _showPlaceholderNotice(
@@ -4192,14 +4578,60 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
       return;
     }
-    if (decision.hadMultipleFiles) {
-      await _showPlaceholderNotice(
-        'One file at a time',
-        'MVP import currently continues with ${p.basename(path)}.',
-      );
-    }
-
     await _startImportFromPath(path);
+  }
+
+  Future<void> _showBatchImportPicker() async {
+    final files = await openFiles(
+      acceptedTypeGroups: <XTypeGroup>[_importSourceTypeGroup()],
+    );
+    if (files.isEmpty) {
+      return;
+    }
+    await _showBatchImportDialog(
+      files.map((file) => file.path).toList(growable: false),
+    );
+  }
+
+  Future<void> _showBatchImportDialog(List<String> rawPaths) async {
+    final databasePath = widget.controller.databasePath;
+    if (databasePath == null) {
+      await _showInfoDialog(
+        'Batch Import',
+        'Open a workspace before importing multiple files.',
+      );
+      return;
+    }
+    final paths = await expandBatchImportPaths(rawPaths);
+    if (paths.isEmpty) {
+      await _showPlaceholderNotice(
+        'No files found',
+        'The selection did not contain any readable files.',
+      );
+      return;
+    }
+    if (paths.length == 1) {
+      await _startImportFromPath(paths.single);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final completed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => BatchImportDialog(
+        targetPath: databasePath,
+        sourcePaths: paths,
+        onOpenWizard: _startImportFromPath,
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    if (completed == true) {
+      await widget.controller.refreshSchema(showLoadingState: false);
+    }
   }
 
   Future<void> _handleArchiveImport(ImportDetectionResult detection) async {
@@ -5562,6 +5994,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           fit: BoxFit.contain,
           semanticLabel: 'Decent Bench logo',
         ),
+      ),
+    );
+  }
+
+  Future<void> _showTableDiffDialog() async {
+    final controller = widget.controller;
+    if (!controller.hasOpenDatabase) {
+      await _showInfoDialog(
+        'Compare Tables',
+        'Open a database before comparing tables.',
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => TableDiffDialog(
+        schema: controller.schema,
+        diffService: controller.tableDiff,
       ),
     );
   }

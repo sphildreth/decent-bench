@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:decent_bench/app/headless_import_runner.dart';
+import 'package:decent_bench/app/headless_query_runner.dart';
 import 'package:decent_bench/app/startup_launch_options.dart';
 
 Future<void> main(List<String> args) async {
@@ -11,9 +12,11 @@ Future<void> main(List<String> args) async {
       exit(await runHeadlessImportCli(cliDecision.headlessImportOptions!));
     case StartupCliBehavior.runHeadlessQuality:
       stderr.writeln(
-        'The headless import helper only supports import flags. Use `dbench quality` from the main executable for quality reports.',
+        'The headless helper only supports import and query flags. Use `dbench quality` from the main executable for quality reports.',
       );
       exit(2);
+    case StartupCliBehavior.runHeadlessQuery:
+      exit(await runHeadlessQueryCli(cliDecision.headlessQueryOptions!));
     case StartupCliBehavior.printHelp:
     case StartupCliBehavior.printVersion:
       stdout.writeln(cliDecision.output ?? '');

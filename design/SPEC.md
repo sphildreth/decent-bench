@@ -262,9 +262,15 @@ desktop UI:
   a headless import with explicit import options from a versioned JSON plan
   file (see `design/HEADLESS_IMPORT_PLAN_DETAILS.md`)
 - `dbench --silent` suppresses non-error console output in headless mode
+- `dbench query --database <db> (--sql <text> | --sql-file <path>)` runs a
+  headless SQL query and exports or streams its results
+  (`--format csv|json|ndjson|excel`, `--out <path|->`, `--limit`). File
+  destinations reuse the GUI export writers; `--out -` streams paged rows.
+  See ADR-0072.
 
-This mode is governed by ADR-0022 and is intended for scripting and batch
-workflows. It is a shipped v1.0.0 feature and is not considered experimental.
+This mode is governed by ADR-0022 and ADR-0072 and is intended for scripting
+and batch workflows. It is a shipped v1.0.0 feature and is not considered
+experimental.
 
 **Multi-drop:**
 - If more than one file is dropped:
@@ -291,6 +297,59 @@ Wizard steps:
    - rows imported
    - errors and warnings
    - actions: "Open table" / "Run a query"
+
+### 4.2a Import and export recipes (post-1.0)
+
+Recipes make repeatable imports and exports one action:
+
+- A recipe is a versioned JSON document that records the source format and
+  options, table/column/type/transform selections, target path, and validation
+  fingerprints. Export recipes record the SQL, format, options, and destination.
+- `Import > Re-run Last Import` and `Export > Re-run Last Export` are enabled
+  only when a stored recipe validates. Re-running never silently overwrites an
+  existing target or destination; the confirmation dialog names the path.
+- Recipes live in a per-workspace `recipe-library.json` next to the workspace
+  state file, and a single recipe can be exported to or imported from a
+  standalone JSON file that the headless CLI also accepts.
+- The first slice covers generic module imports. SQLite, Excel, and SQL-dump
+  wizards keep their existing flow until they return a serialized request.
+
+See ADR-0068.
+
+### 4.2b Multi-file batch import
+
+- Dropping or selecting multiple files (or a folder) starts one batch job
+  instead of importing the first file and warning about the rest.
+- Items run sequentially into the open database. Each item reports pending,
+  running, succeeded, failed, cancelled, or "needs wizard".
+- One item failing never aborts the remaining queue. Cancel stops after the
+  active item reaches a safe point, rolls it back, and marks the rest cancelled.
+- The result dialog lists per-file rows and offers the wizard for formats the
+  batch cannot run automatically.
+
+See ADR-0069.
+
+### 4.2c Safe import preview (dry run and sandbox)
+
+- The import wizard offers a dry run that executes the same import against a
+  temporary DecentDB file, then reports planned tables, row counts, warnings,
+  and name conflicts with the open database.
+- The dry run never writes to the user's database. Apply re-runs the same
+  request against the real target; discard deletes the sandbox.
+- Branch-backed sandboxing is deferred: the bridge exposes branch diff/merge and
+  single-statement branch writes, but no branch-targeted streaming import
+  (ADR-0071).
+
+### 4.2d Schema and table data diff
+
+- `Tools > Compare Tables...` compares two tables in the open database.
+- Schema comparison reports added/removed/changed columns, type/nullability/
+  default/generated changes, index changes, and check/foreign-key changes.
+- Data comparison pages both sides in lockstep by primary key (or `rowid` when
+  there is no key), reports counts and a bounded sample of differing rows, and
+  never materializes a table. Diffs are read-only and are not persisted.
+
+See ADR-0070.
 
 ### 4.3 SQL editor and results tabs
 

@@ -8,6 +8,24 @@ This file records notable project changes. It follows the
 
 ### Added
 
+- **Import and export recipes.** Successful generic imports and query exports
+  now save a per-workspace recipe; `Import > Re-run Last Import` and
+  `Export > Re-run Last Export` validate the source/destination and ask before
+  overwriting. Recipes are versioned JSON, stored next to the workspace state,
+  and can be exchanged as a single portable document. See ADR-0068.
+- **Multi-file batch import.** Dropping several files or a folder, or using
+  `Import > Import Files...`, runs one sequential batch job with per-file
+  progress, failure isolation, cancellation, and a result list that hands
+  wizard-only formats back to their wizard. See ADR-0069.
+- **Import dry run.** The wizard's final step can import into a temporary
+  database and report planned tables, row counts, warnings, and name conflicts
+  before touching the open workspace. See ADR-0071.
+- **Table comparison.** `Tools > Compare Tables...` reports schema deltas
+  (columns, types, defaults, generated values, indexes, constraints) and a
+  paged, bounded data diff for two tables in the open database. See ADR-0070.
+- **Headless query/export.** `dbench query --database <db> --sql <text>`
+  (or `--sql-file`) exports CSV/JSON/NDJSON/Excel through the shared writers or
+  streams paged rows to stdout with `--out -`. See ADR-0072.
 - `scripts/do-pre-commit-checks.py`: a change-aware quality gate that diffs the
   work branch against `origin/main` and runs only the checks relevant to the
   changed files. It covers repository hygiene (whitespace, conflict markers,
@@ -31,6 +49,12 @@ This file records notable project changes. It follows the
 
 ### Fixed
 
+- Headless `--plan` now applies `header_row`, `delimiter`,
+  `native_type_mappings`, and `table_targets` instead of parsing them and
+  ignoring them. A GUI-exported single import recipe is also accepted as a plan.
+- Dropping multiple files no longer imports only the first file and discards the
+  rest.
+- The `--plan` help text no longer claims plan execution is unimplemented.
 - `kDecentBenchVersion` now reports `3.0.0` (matching `pubspec.yaml`), so
   `--version`, the About dialog, quality reports, and theme compatibility no
   longer report `2.0.0`. A test now enforces the sync.
@@ -81,6 +105,12 @@ This file records notable project changes. It follows the
 
 ### Documentation
 
+- `AGENTS.md` now makes `scripts/do-pre-commit-checks.py` a mandatory quality
+  gate: `--strict-format` for every handoff and `--mode paranoid
+  --strict-format` before merge, with toolchain, display, and skip rules.
+- Added ADR-0068 (recipes), ADR-0069 (batch import), ADR-0070 (diff),
+  ADR-0071 (import dry run/sandbox), and ADR-0072 (headless query/export), plus
+  matching SPEC/PRD scope notes, help-center articles, and plan-file docs.
 - Added ADR-0067 (dependency refresh: Flutter 3.50, DecentDB v2.18,
   `excel_community` fork) and refreshed ADR-0003/ADR-0025, the READMEs, and
   `THIRD_PARTY_NOTICES.md` for the new dependency versions.

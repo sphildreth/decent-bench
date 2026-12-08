@@ -302,9 +302,149 @@ void main() {
         'Headless import writes progress to stderr and a final JSON summary to stdout.',
       ),
     );
-    expect(
-      message,
-      contains('`--plan` is reserved for future plan-file execution'),
-    );
+    expect(message, contains('`--plan` applies import options, table targets'));
+    expect(message, contains('dbench query --database'));
+  });
+
+  group('query subcommand', () {
+    test('parses a full query invocation', () {
+      final decision = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT * FROM tasks WHERE id = \$1',
+        '--param',
+        '42',
+        '--param',
+        '"done"',
+        '--format',
+        'ndjson',
+        '--out',
+        '/tmp/tasks.ndjson',
+        '--delimiter',
+        ';',
+        '--no-headers',
+        '--pretty',
+        '--no-json-metadata',
+        '--limit',
+        '25',
+        '--silent',
+      ]);
+
+      expect(decision.behavior, StartupCliBehavior.runHeadlessQuery);
+      final options = decision.headlessQueryOptions!;
+      expect(options.databasePath, '/tmp/workspace.ddb');
+      expect(options.sql, contains('SELECT * FROM tasks'));
+      expect(options.params, <Object?>[42, 'done']);
+      expect(options.format, 'ndjson');
+      expect(options.outputPath, '/tmp/tasks.ndjson');
+      expect(options.delimiter, ';');
+      expect(options.includeHeaders, isFalse);
+      expect(options.pretty, isTrue);
+      expect(options.includeJsonMetadata, isFalse);
+      expect(options.limit, 25);
+      expect(options.silent, isTrue);
+    });
+
+    test('accepts --in as a database alias and inline flag values', () {
+      final decision = parseStartupCliDecision(<String>[
+        'query',
+        '--in=/tmp/workspace.ddb',
+        '--sql=SELECT 1',
+        '--format=json',
+      ]);
+      expect(decision.behavior, StartupCliBehavior.runHeadlessQuery);
+      expect(decision.headlessQueryOptions?.databasePath, '/tmp/workspace.ddb');
+      expect(decision.headlessQueryOptions?.sql, 'SELECT 1');
+      expect(decision.headlessQueryOptions?.format, 'json');
+    });
+
+    test('requires a database and exactly one SQL source', () {
+      final missingDatabase = parseStartupCliDecision(<String>[
+        'query',
+        '--sql',
+        'SELECT 1',
+      ]);
+      expect(missingDatabase.behavior, StartupCliBehavior.printError);
+      expect(missingDatabase.exitCode, 2);
+      expect(missingDatabase.output, contains('requires `--database'));
+
+      final missingSql = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+      ]);
+      expect(missingSql.behavior, StartupCliBehavior.printError);
+      expect(missingSql.output, contains('exactly one of `--sql'));
+
+      final both = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT 1',
+        '--sql-file',
+        '/tmp/query.sql',
+      ]);
+      expect(both.behavior, StartupCliBehavior.printError);
+    });
+
+    test('rejects invalid formats, limits, and params', () {
+      final badFormat = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT 1',
+        '--format',
+        'yaml',
+      ]);
+      expect(badFormat.behavior, StartupCliBehavior.printError);
+      expect(badFormat.output, contains('must be csv, json, ndjson, or excel'));
+
+      final excelStdout = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT 1',
+        '--format',
+        'excel',
+      ]);
+      expect(excelStdout.behavior, StartupCliBehavior.printError);
+      expect(excelStdout.output, contains('requires a file destination'));
+
+      final badLimit = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT 1',
+        '--limit',
+        '-1',
+      ]);
+      expect(badLimit.behavior, StartupCliBehavior.printError);
+      expect(badLimit.output, contains('non-negative integer'));
+
+      final badParam = parseStartupCliDecision(<String>[
+        'query',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--sql',
+        'SELECT 1',
+        '--param',
+        '{not json}',
+      ]);
+      expect(badParam.behavior, StartupCliBehavior.printError);
+      expect(badParam.output, contains('expects JSON'));
+    });
+
+    test('returns query-specific help', () {
+      final decision = parseStartupCliDecision(<String>['query', '--help']);
+      expect(decision.behavior, StartupCliBehavior.printHelp);
+      expect(decision.output, contains('dbench query'));
+      expect(decision.output, contains('--params-file'));
+    });
   });
 }

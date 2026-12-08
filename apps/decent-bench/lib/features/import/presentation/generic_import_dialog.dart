@@ -10,7 +10,9 @@ import '../../../app/logging/import_log_details.dart';
 import '../../workspace/domain/workspace_file_entry.dart';
 import '../../workspace/domain/import_target_types.dart';
 import '../../workspace/domain/workspace_models.dart';
+import '../application/import_sandbox_service.dart';
 import '../domain/import_models.dart';
+import 'import_sandbox_dialog.dart';
 import '../infrastructure/import_execution_service.dart';
 import '../infrastructure/import_format_registry.dart';
 import '../infrastructure/import_preview_service.dart';
@@ -30,6 +32,9 @@ class GenericImportDialog extends StatefulWidget {
     this.logger,
     this.previewService,
     this.executionService,
+    this.replayRequest,
+    this.currentSchema,
+    this.sandboxService,
   });
 
   final String initialSourcePath;
@@ -37,6 +42,17 @@ class GenericImportDialog extends StatefulWidget {
   final AppLogger? logger;
   final ImportPreviewService? previewService;
   final ImportExecutionService? executionService;
+
+  /// When set, the dialog skips inspection and replays this stored request.
+  ///
+  /// Used by import recipes (ADR-0068). A fresh job id is assigned at run time.
+  final GenericImportRequest? replayRequest;
+
+  /// Schema used to report dry-run name conflicts (ADR-0071).
+  final SchemaSnapshot? currentSchema;
+
+  /// Injectable for tests.
+  final ImportSandboxService? sandboxService;
 
   @override
   State<GenericImportDialog> createState() => _GenericImportDialogState();
@@ -72,6 +88,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
   String? _focusedTableId;
   String? _lastSuggestedTargetPath;
   String? _shownFailureMessage;
+  GenericImportRequest? _lastRunRequest;
 
   int _durationToNanos(Duration duration) => duration.inMicroseconds * 1000;
 
@@ -144,6 +161,28 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
   void initState() {
     super.initState();
     _options = defaultGenericImportOptionsForModule(widget.initialFormat.key);
+    final replay = widget.replayRequest;
+    if (replay != null) {
+      _options = replay.options;
+      _sourcePathController.text = replay.sourcePath;
+      _targetPathController.text = replay.targetPath;
+      _importIntoExistingTarget = replay.importIntoExistingTarget;
+      _replaceExistingTarget = replay.replaceExistingTarget;
+      _inspection = GenericImportInspection(
+        sourcePath: replay.sourcePath,
+        format: widget.initialFormat,
+        options: replay.options,
+        tables: replay.tables,
+        warnings: const <String>[],
+      );
+      _step = GenericImportWizardStep.execute;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_runImport());
+        }
+      });
+      return;
+    }
     _syncSuggestedTargetPath(widget.initialSourcePath);
     unawaited(_inspectSource());
   }
@@ -307,8 +346,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
           child: _inspection == null
               ? const _EmptyState(
                   title: 'No preview loaded yet',
-                  message:
-                      'Load the source preview to inspect tables, inferred columns, and row samples.',
+                  message: 'Load the source preview to inspect tables, inferred columns, and row samples.',
                 )
               : _buildInspectionOverview(),
         ),
@@ -627,8 +665,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
               child: focused.previewRows.isEmpty
                   ? const _EmptyState(
                       title: 'No preview rows',
-                      message:
-                          'The source did not produce any rows for the selected table.',
+                      message: 'The source did not produce any rows for the selected table.',
                     )
                   : _PreviewGrid(rows: focused.previewRows),
             ),
@@ -806,8 +843,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
           child: _inspection == null
               ? const _EmptyState(
                   title: 'Nothing queued',
-                  message:
-                      'Preview a source and choose a target before running the import.',
+                  message: 'Preview a source and choose a target before running the import.',
                 )
               : ListView(
                   children: <Widget>[
@@ -890,6 +926,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                     GenericImportDialogResult(
                       targetPath: _summary!.targetPath,
                       summary: _summary!,
+                      request: _lastRunRequest,
                     ),
                   );
                   return;
@@ -908,11 +945,19 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                       targetPath: _summary!.targetPath,
                       summary: _summary!,
                       runQualityAfterImport: true,
+                      request: _lastRunRequest,
                     ),
                   );
                 },
           icon: const Icon(Icons.fact_check_outlined),
           label: const Text('Run Quality Profile'),
+        ),
+      if (_step == GenericImportWizardStep.execute &&
+          _phase == GenericImportJobPhase.idle)
+        TextButton.icon(
+          onPressed: isBusy ? null : _dryRun,
+          icon: const Icon(Icons.science_outlined),
+          label: const Text('Dry Run'),
         ),
       if (_step != GenericImportWizardStep.source)
         TextButton(
@@ -976,8 +1021,9 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
           });
           return;
         }
-        final targetError =
-            validateDecentDbTargetPath(_targetPathController.text);
+        final targetError = validateDecentDbTargetPath(
+          _targetPathController.text,
+        );
         if (targetError != null) {
           setState(() {
             _error = targetError;
@@ -1020,6 +1066,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
           GenericImportDialogResult(
             targetPath: _summary!.targetPath,
             summary: _summary!,
+            request: _lastRunRequest,
           ),
         );
         break;
@@ -1169,6 +1216,45 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
     _lastSuggestedTargetPath = suggestedTargetPath;
   }
 
+  GenericImportRequest? _buildRequest() {
+    final inspection = _inspection;
+    if (inspection == null) {
+      return null;
+    }
+    return GenericImportRequest(
+      jobId: DateTime.now().microsecondsSinceEpoch.toString(),
+      sourcePath: _sourcePathController.text.trim(),
+      targetPath: _targetPathController.text.trim(),
+      importIntoExistingTarget: _importIntoExistingTarget,
+      replaceExistingTarget: _replaceExistingTarget,
+      formatKey: widget.replayRequest?.formatKey ?? widget.initialFormat.key,
+      options: _options,
+      tables: inspection.tables,
+    );
+  }
+
+  Future<void> _dryRun() async {
+    final request = _buildRequest();
+    if (request == null) {
+      setState(() {
+        _error = 'Preview the source before running a dry run.';
+      });
+      return;
+    }
+    final apply = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => ImportSandboxDialog(
+        request: request,
+        currentSchema: widget.currentSchema ?? SchemaSnapshot.empty(),
+        service: widget.sandboxService,
+      ),
+    );
+    if (apply == true && mounted) {
+      await _runImport();
+    }
+  }
+
   Future<void> _runImport() async {
     final stopwatch = Stopwatch()..start();
     final inspection = _inspection;
@@ -1178,16 +1264,14 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
       });
       return;
     }
-    final request = GenericImportRequest(
-      jobId: DateTime.now().microsecondsSinceEpoch.toString(),
-      sourcePath: _sourcePathController.text.trim(),
-      targetPath: _targetPathController.text.trim(),
-      importIntoExistingTarget: _importIntoExistingTarget,
-      replaceExistingTarget: _replaceExistingTarget,
-      formatKey: widget.initialFormat.key,
-      options: _options,
-      tables: inspection.tables,
-    );
+    final request = _buildRequest();
+    if (request == null) {
+      setState(() {
+        _error = 'Preview the source before running the import.';
+      });
+      return;
+    }
+    _lastRunRequest = request;
     await _importSubscription?.cancel();
     setState(() {
       _phase = GenericImportJobPhase.running;

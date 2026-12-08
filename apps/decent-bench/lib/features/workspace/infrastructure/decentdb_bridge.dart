@@ -8,6 +8,7 @@ import 'package:decentdb/decentdb.dart' hide SchemaSnapshot;
 import 'package:meta/meta.dart';
 
 import '../domain/app_config.dart';
+import '../domain/diff_gateway.dart';
 import '../domain/excel_import_models.dart';
 import '../domain/sql_dump_import_models.dart';
 import '../domain/sqlite_import_models.dart';
@@ -46,18 +47,21 @@ abstract class SchemaIntrospectionGateway {
   Future<QueryContract> describeQueryContract(String sql, {Duration? timeout});
 }
 
-abstract class QueryExecutionGateway {
+abstract class QueryExecutionGateway implements DiffQueryGateway {
+  @override
   Future<QueryResultPage> runQuery({
     required String sql,
     required List<Object?> params,
     required int pageSize,
     Duration? timeout,
   });
+  @override
   Future<QueryResultPage> fetchNextPage({
     required String cursorId,
     required int pageSize,
     Duration? timeout,
   });
+  @override
   Future<void> cancelQuery(String cursorId);
   Future<QueuedWriteResult> executeQueuedWrite({
     required String sql,
@@ -397,7 +401,11 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
   @override
   Future<SchemaSnapshot> loadSchema() async {
-    final data = await _request('loadSchema', const <String, Object?>{}, _loadSchemaTimeout);
+    final data = await _request(
+      'loadSchema',
+      const <String, Object?>{},
+      _loadSchemaTimeout,
+    );
     return SchemaSnapshot.fromMap(data);
   }
 
@@ -548,13 +556,13 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
     Duration? timeout,
   }) async {
     // TODO: Implement Parquet export when apache-arrow or parquet dependency is available.
-    // 
+    //
     // Implementation follows the same pattern as exportExcel:
     // 1. Execute query and get cursor
     // 2. Consume pages incrementally via cursor
     // 3. Write to Parquet file using streaming API
     // 4. Return result with statistics
-    
+
     throw UnimplementedError(
       'Parquet export is not yet implemented. See ADR-0031 for dependency strategy.',
     );
@@ -606,20 +614,22 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
       receivePort: ReceivePort(),
     );
     _imports[request.jobId] = operation;
-    unawaited(_startGenericImportOperation<SqliteImportUpdate>(
-      jobId: request.jobId,
-      operation: operation,
-      toMap: () => request.toMap(),
-      workerMain: sqliteImportWorkerMain,
-      updateFromMap: (map) => SqliteImportUpdate.fromMap(map),
-      isTerminal: (update) => _isTerminalImportUpdate(update.kind),
-      makeFailed: (jobId, message) => SqliteImportUpdate(
-        kind: SqliteImportUpdateKind.failed,
-        jobId: jobId,
-        message: message,
+    unawaited(
+      _startGenericImportOperation<SqliteImportUpdate>(
+        jobId: request.jobId,
+        operation: operation,
+        toMap: () => request.toMap(),
+        workerMain: sqliteImportWorkerMain,
+        updateFromMap: (map) => SqliteImportUpdate.fromMap(map),
+        isTerminal: (update) => _isTerminalImportUpdate(update.kind),
+        makeFailed: (jobId, message) => SqliteImportUpdate(
+          kind: SqliteImportUpdateKind.failed,
+          jobId: jobId,
+          message: message,
+        ),
+        operations: _imports,
       ),
-      operations: _imports,
-    ));
+    );
     return operation.controller.stream;
   }
 
@@ -635,20 +645,22 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
       receivePort: ReceivePort(),
     );
     _excelImports[request.jobId] = operation;
-    unawaited(_startGenericImportOperation<ExcelImportUpdate>(
-      jobId: request.jobId,
-      operation: operation,
-      toMap: () => request.toMap(),
-      workerMain: excelImportWorkerMain,
-      updateFromMap: (map) => ExcelImportUpdate.fromMap(map),
-      isTerminal: (update) => _isTerminalExcelImportUpdate(update.kind),
-      makeFailed: (jobId, message) => ExcelImportUpdate(
-        kind: ExcelImportUpdateKind.failed,
-        jobId: jobId,
-        message: message,
+    unawaited(
+      _startGenericImportOperation<ExcelImportUpdate>(
+        jobId: request.jobId,
+        operation: operation,
+        toMap: () => request.toMap(),
+        workerMain: excelImportWorkerMain,
+        updateFromMap: (map) => ExcelImportUpdate.fromMap(map),
+        isTerminal: (update) => _isTerminalExcelImportUpdate(update.kind),
+        makeFailed: (jobId, message) => ExcelImportUpdate(
+          kind: ExcelImportUpdateKind.failed,
+          jobId: jobId,
+          message: message,
+        ),
+        operations: _excelImports,
       ),
-      operations: _excelImports,
-    ));
+    );
     return operation.controller.stream;
   }
 
@@ -666,20 +678,22 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
       receivePort: ReceivePort(),
     );
     _sqlDumpImports[request.jobId] = operation;
-    unawaited(_startGenericImportOperation<SqlDumpImportUpdate>(
-      jobId: request.jobId,
-      operation: operation,
-      toMap: () => request.toMap(),
-      workerMain: sqlDumpImportWorkerMain,
-      updateFromMap: (map) => SqlDumpImportUpdate.fromMap(map),
-      isTerminal: (update) => _isTerminalSqlDumpImportUpdate(update.kind),
-      makeFailed: (jobId, message) => SqlDumpImportUpdate(
-        kind: SqlDumpImportUpdateKind.failed,
-        jobId: jobId,
-        message: message,
+    unawaited(
+      _startGenericImportOperation<SqlDumpImportUpdate>(
+        jobId: request.jobId,
+        operation: operation,
+        toMap: () => request.toMap(),
+        workerMain: sqlDumpImportWorkerMain,
+        updateFromMap: (map) => SqlDumpImportUpdate.fromMap(map),
+        isTerminal: (update) => _isTerminalSqlDumpImportUpdate(update.kind),
+        makeFailed: (jobId, message) => SqlDumpImportUpdate(
+          kind: SqlDumpImportUpdateKind.failed,
+          jobId: jobId,
+          message: message,
+        ),
+        operations: _sqlDumpImports,
       ),
-      operations: _sqlDumpImports,
-    ));
+    );
     return operation.controller.stream;
   }
 
@@ -769,10 +783,14 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
   @override
   Future<List<WorkspaceBranchInfo>> listBranches() async {
-    final data = await _request('listBranches', const <String, Object?>{}, _branchRequestTimeout);
-    return _bridgeMapList(
-      data['branches'],
-    ).map(WorkspaceBranchInfo.fromMap).toList(growable: false);
+    final data = await _request(
+      'listBranches',
+      const <String, Object?>{},
+      _branchRequestTimeout,
+    );
+    return _bridgeMapList(data['branches'])
+        .map(WorkspaceBranchInfo.fromMap)
+        .toList(growable: false);
   }
 
   @override
@@ -793,15 +811,21 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
   @override
   Future<void> deleteBranch({required String branchName}) async {
-    await _request('deleteBranch', <String, Object?>{'branchName': branchName}, _branchRequestTimeout);
+    await _request('deleteBranch', <String, Object?>{
+      'branchName': branchName,
+    }, _branchRequestTimeout);
   }
 
   @override
   Future<List<WorkspaceSnapshotInfo>> listSnapshots() async {
-    final data = await _request('listSnapshots', const <String, Object?>{}, _branchRequestTimeout);
-    return _bridgeMapList(
-      data['snapshots'],
-    ).map(WorkspaceSnapshotInfo.fromMap).toList(growable: false);
+    final data = await _request(
+      'listSnapshots',
+      const <String, Object?>{},
+      _branchRequestTimeout,
+    );
+    return _bridgeMapList(data['snapshots'])
+        .map(WorkspaceSnapshotInfo.fromMap)
+        .toList(growable: false);
   }
 
   @override
@@ -818,7 +842,9 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
   @override
   Future<void> deleteSnapshot({required String ref}) async {
-    await _request('deleteSnapshot', <String, Object?>{'ref': ref}, _branchRequestTimeout);
+    await _request('deleteSnapshot', <String, Object?>{
+      'ref': ref,
+    }, _branchRequestTimeout);
   }
 
   @override
@@ -1082,9 +1108,7 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
       });
     } catch (error, stackTrace) {
       if (!operation.controller.isClosed) {
-        operation.controller.add(
-          makeFailed(jobId, '$error\n$stackTrace'),
-        );
+        operation.controller.add(makeFailed(jobId, '$error\n$stackTrace'));
       }
       await _closeImportOperation(jobId, operations);
     }
@@ -1422,9 +1446,9 @@ class _BridgeWorkerState {
 
   Future<Map<String, Object?>> _handleLoadSchema() async {
     final db = _requireDatabase();
-    
+
     final snapshot = db.schema.getSchemaSnapshot();
-    
+
     final tables = [...snapshot.tables]
       ..sort((left, right) => left.name.compareTo(right.name));
     final views = [...snapshot.views]
@@ -2321,7 +2345,9 @@ String? _writeQueueOpenOptionsFromPayload(Map<String, Object?>? payload) {
   return settings?.toDecentDbOpenOptions();
 }
 
-WriteQueueSettings? _writeQueueSettingsFromPayload(Map<String, Object?>? payload) {
+WriteQueueSettings? _writeQueueSettingsFromPayload(
+  Map<String, Object?>? payload,
+) {
   if (payload == null) {
     return null;
   }
@@ -2381,9 +2407,8 @@ BridgeFailure _bridgeFailureFromError(Object error) {
     );
   }
   final message = error.toString();
-  final unknownCodeMatch = RegExp(
-    r'Unknown DecentDB error code: (\d+)',
-  ).firstMatch(message);
+  final unknownCodeMatch = RegExp(r'Unknown DecentDB error code: (\d+)')
+      .firstMatch(message);
   if (unknownCodeMatch != null) {
     return BridgeFailure(
       message,
@@ -3117,7 +3142,9 @@ List<Map<String, Object?>> _serializeTableColumns(SchemaTableInfo table) {
   return serialized;
 }
 
-List<Map<String, Object?>> _serializeForeignKeys(List<ForeignKeyInfo> foreignKeys) {
+List<Map<String, Object?>> _serializeForeignKeys(
+  List<ForeignKeyInfo> foreignKeys,
+) {
   return <Map<String, Object?>>[
     for (final foreignKey in foreignKeys)
       <String, Object?>{

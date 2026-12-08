@@ -215,6 +215,142 @@ void main() {
     expect(report['format_key'], 'csv');
   });
 
+  test('applies plan table targets and native type mappings', () async {
+    final stdoutLines = <String>[];
+    final stderrLines = <String>[];
+    final targetPath = p.join(tempDir.path, 'customers_mapped.ddb');
+    final sourcePath = p.normalize(
+      p.join(
+        Directory.current.path,
+        '..',
+        '..',
+        'test-data',
+        'text_separated_values',
+        'customers_basic.csv',
+      ),
+    );
+    final profilePath = p.join(tempDir.path, 'import-plan-mapped.json');
+    await File(profilePath).writeAsString(
+      jsonEncode(<String, Object?>{
+        'config_version': 1,
+        'import': <String, Object?>{
+          'name': 'Mapped customers',
+          'source_format': 'csv',
+          'header_row': true,
+          'delimiter': ',',
+          'native_type_mappings': <String, Object?>{'lifetime_value': 'TEXT'},
+          'table_targets': <String, Object?>{'customers_basic': 'customers'},
+        },
+      }),
+    );
+
+    final exitCode = await runHeadlessImportCli(
+      HeadlessImportCliOptions(
+        sourcePath: sourcePath,
+        targetPath: targetPath,
+        planPath: profilePath,
+        silent: true,
+      ),
+      stdoutWriter: stdoutLines.add,
+      stderrWriter: stderrLines.add,
+    );
+
+    expect(exitCode, 0);
+    final report = jsonDecode(stdoutLines.last) as Map<String, Object?>;
+    final tables = (report['database_tables'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    expect(tables.single['name'], 'customers');
+    final columns = (tables.single['columns'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    final lifetimeValue = columns.firstWhere(
+      (column) => column['name'] == 'lifetime_value',
+    );
+    expect(lifetimeValue['type'], 'TEXT');
+  });
+
+  test('accepts a portable import recipe as a plan', () async {
+    final stdoutLines = <String>[];
+    final stderrLines = <String>[];
+    final targetPath = p.join(tempDir.path, 'recipe_target.ddb');
+    final sourcePath = p.normalize(
+      p.join(
+        Directory.current.path,
+        '..',
+        '..',
+        'test-data',
+        'text_separated_values',
+        'customers_basic.csv',
+      ),
+    );
+    final recipePath = p.join(tempDir.path, 'shared-recipe.json');
+    await File(recipePath).writeAsString(
+      jsonEncode(<String, Object?>{
+        'document_version': 1,
+        'recipe': <String, Object?>{
+          'recipe_version': 1,
+          'kind': 'import',
+          'id': 'recipe-1',
+          'name': 'Shared recipe',
+          'created_at': '2026-12-08T00:00:00.000Z',
+          'updated_at': '2026-12-08T00:00:00.000Z',
+          'replay_mode': 'generic',
+          'source': <String, Object?>{'path': sourcePath, 'format_key': 'csv'},
+          'target': <String, Object?>{
+            'path': targetPath,
+            'import_into_existing': false,
+            'replace_existing': true,
+          },
+          'options': <String, Object?>{'headerRow': true, 'delimiter': ','},
+          'tables': <Map<String, Object?>>[
+            <String, Object?>{
+              'source_id': 'primary_table',
+              'source_name': 'customers_basic.csv',
+              'target_name': 'customers',
+              'selected': true,
+              'row_count': 2,
+              'columns': <Map<String, Object?>>[
+                <String, Object?>{
+                  'sourceName': 'lifetime_value',
+                  'targetName': 'lifetime_value',
+                  'inferredTargetType': 'TEXT',
+                  'targetType': 'TEXT',
+                  'containsNulls': false,
+                },
+              ],
+              'transform_plan': <String, Object?>{},
+            },
+          ],
+          'run_quality_after_import': false,
+        },
+      }),
+    );
+
+    final exitCode = await runHeadlessImportCli(
+      HeadlessImportCliOptions(
+        sourcePath: sourcePath,
+        targetPath: targetPath,
+        planPath: recipePath,
+        silent: true,
+      ),
+      stdoutWriter: stdoutLines.add,
+      stderrWriter: stderrLines.add,
+    );
+
+    expect(exitCode, 0);
+    final report = jsonDecode(stdoutLines.last) as Map<String, Object?>;
+    final tables = (report['database_tables'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    expect(tables.single['name'], 'customers');
+    final columns = (tables.single['columns'] as List<dynamic>)
+        .cast<Map<String, Object?>>();
+    expect(
+      columns.firstWhere(
+        (column) => column['name'] == 'lifetime_value',
+      )['type'],
+      'TEXT',
+    );
+  });
+
   test('rejects invalid profile documents', () async {
     final stdoutLines = <String>[];
     final stderrLines = <String>[];
@@ -230,9 +366,8 @@ void main() {
       ),
     );
     final profilePath = p.join(tempDir.path, 'bad-profile.json');
-    await File(
-      profilePath,
-    ).writeAsString(jsonEncode(<String, Object?>{'config_version': 99}));
+    await File(profilePath)
+        .writeAsString(jsonEncode(<String, Object?>{'config_version': 99}));
 
     final exitCode = await runHeadlessImportCli(
       HeadlessImportCliOptions(

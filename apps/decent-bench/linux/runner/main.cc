@@ -84,7 +84,8 @@ bool HasHeadlessArg(int argc, char **argv) {
     if (IsOptionOrInlineValue(argv[i], "--in") ||
         IsOptionOrInlineValue(argv[i], "--out") ||
         IsOptionOrInlineValue(argv[i], "--plan") ||
-        std::strcmp(argv[i], "--silent") == 0) {
+        std::strcmp(argv[i], "--silent") == 0 ||
+        std::strcmp(argv[i], "query") == 0) {
       return true;
     }
   }
@@ -131,7 +132,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (HasArg(argc, argv, "-v", "--version")) {
-    std::cout << "Decent Bench 2.0.0" << std::endl;
+    std::cout << "Decent Bench 3.0.0" << std::endl;
     return 0;
   }
   if (HasHeadlessArg(argc, argv)) {

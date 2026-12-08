@@ -72,9 +72,19 @@ Current import profile fields:
 - `native_type_mappings`: object mapping column names to DecentDB target types
 - `table_targets`: object mapping source object names to target table names
 
-The current headless runner loads and validates this profile, reports the
-profile name, and then runs the existing import path. Unsupported profile
-versions or malformed exports fail with exit code `2`.
+The headless runner validates this profile, reports the profile name, and
+applies:
+
+- `header_row` and `delimiter` to the generic import options;
+- `native_type_mappings` to the matching source column target type;
+- `table_targets` to the matching source table target name (`source_name`, the
+  file stem, `source_id`, in that order).
+
+`source_format` is informational in v1 (detection still decides the format).
+Names that do not match a source table or column produce a warning on stderr.
+The per-table transform plan is not applied headlessly yet; for transforms,
+save a recipe and re-run it from the GUI. Unsupported profile versions or
+malformed exports fail with exit code `2`.
 
 ### `exports`
 
@@ -94,6 +104,46 @@ Optional export profile fields:
 - `delimiter`
 - `include_metadata`
 - `native_type_mode`
+
+## Portable single import recipe
+
+`dbench --plan` also accepts a GUI-exported recipe document:
+
+```json
+{
+  "document_version": 1,
+  "recipe": {
+    "recipe_version": 1,
+    "kind": "import",
+    "name": "Customers CSV",
+    "replay_mode": "generic",
+    "source": { "path": "customers.csv", "format_key": "csv" },
+    "target": { "path": "customers.ddb", "replace_existing": true },
+    "options": { "headerRow": true, "delimiter": "," },
+    "tables": [
+      {
+        "source_id": "primary_table",
+        "source_name": "customers.csv",
+        "target_name": "customers",
+        "selected": true,
+        "columns": [
+          {
+            "sourceName": "created_at",
+            "targetName": "created_at",
+            "inferredTargetType": "TEXT",
+            "targetType": "TIMESTAMPTZ",
+            "containsNulls": false
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The CLI still takes `--in` and `--out` from the command line; the recipe only
+contributes options, target names, and type mappings. Recipe paths are advisory
+and are not required to exist at the CLI location. See ADR-0068.
 
 ## Boundaries
 

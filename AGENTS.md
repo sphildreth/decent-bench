@@ -56,6 +56,15 @@ When instructions conflict, follow this order:
    staged changes and wait for the user to confirm before committing.
    No exceptions.
 
+8. **The quality gate is mandatory**
+   `python3 scripts/do-pre-commit-checks.py` must exit successfully before you
+   hand off, mark work done, or request a commit. This is a required gate, not
+   an optional suggestion. Use `--strict-format` so the formatting check is
+   required too, and use `--mode paranoid` before merging. Never use `--skip` to
+   turn a red gate green; a skipped required check means the change is not done.
+   If a check genuinely cannot run in the environment, state exactly why and
+   give the user the exact command to run (AGENTS.md §3, Step D).
+
 ## 2) Repo conventions
 
 ### 2.1 Documents (expected)
@@ -91,22 +100,55 @@ Use this structure by default unless the existing code in a feature area already
 - Keep changes minimal and local.
 - Add tests (unit/integration) for anything non-trivial.
 
-### Step D — Validate
-Run these commands when the environment supports it:
-- `python3 scripts/do-pre-commit-checks.py` (change-aware quality gate:
-  hygiene, version/notices, docs/ADR checks, `flutter analyze`, unit tests)
-- `python3 scripts/do-pre-commit-checks.py --mode paranoid` before merging
-  (adds integration tests and runs sequentially)
+### Step D — Validate (mandatory quality gate)
+
+`scripts/do-pre-commit-checks.py` is the repository's required quality gate. A
+change is not validated until it passes.
+
+Required commands:
+
+```bash
+# Every handoff / commit candidate (formatting is required, not advisory)
+python3 scripts/do-pre-commit-checks.py --strict-format
+
+# Before merge (adds integration tests and runs sequentially)
+python3 scripts/do-pre-commit-checks.py --mode paranoid --strict-format
+```
+
+Rules for the gate:
+
+- The gate must exit `0` with **0 failed and 0 warned** required checks. Inspect
+  the summary table and the per-check logs under `.tmp/pre-commit-checks/`.
+- Do not use `--skip` to make the gate pass. A skipped required check marks the
+  validation incomplete and must be reported as such.
+- The script is change-aware: it diffs the work branch against `origin/main`
+  and only runs checks that apply to the changed files. It includes repository
+  hygiene, version/notices consistency, docs/ADR checks, relative-link checks,
+  `dart format`, lockfile resolution, `flutter analyze`, and the unit test suite;
+  `--mode paranoid` adds `flutter test integration_test`.
+- `--strict-format` promotes the format check from advisory to required. CI and
+  PR review expect formatted changed files, so use it by default.
+
+Toolchain and environment:
+
+- CI pins **Flutter 3.50.2 / Dart 3.14.2**, and `apps/decent-bench/pubspec.yaml`
+  requires `sdk: ^3.14.0`. If the default `flutter` on `PATH` is older, point
+  the gate at a compatible SDK instead of relaxing the constraint:
+  `python3 scripts/do-pre-commit-checks.py --strict-format --flutter /path/to/flutter/bin/flutter`
+  (or prepend that SDK to `PATH`, with a writable `PUB_CACHE`).
+- Integration tests need a real display. Do not fake `DISPLAY`; if the
+  environment has no display, run the fast gate, report that the paranoid
+  integration stage could not run, and give the user the exact paranoid command.
+- The gate runs against the working tree, including untracked files. Keep
+  unrelated files out of the tree so the change set (and the checks) stay
+  scoped.
+
+Fast developer loop (useful, but does **not** replace the gate):
 - `flutter analyze`
-- `flutter test`
-- If integration tests exist: `flutter test integration_test`
+- `flutter test <path>`
 
-The pre-commit script diffs the work branch against `origin/main` and only runs
-the checks relevant to the changed files. It writes command logs under
-`.tmp/pre-commit-checks/`. Do not bypass a required check without stating why
-in the final summary.
-
-If a command cannot be run, explicitly state why and provide the exact command for the user to run.
+If any command cannot be run, explicitly state why and provide the exact command
+for the user to run.
 
 Include demo steps or a short manual verification checklist for behavior-sensitive changes, especially around responsiveness, loading states, cancellation, and large datasets.
 
@@ -116,6 +158,9 @@ A change is “done” when:
 - Meets SPEC requirement(s)
 - No analyzer warnings/errors
 - Tests added/updated and passing
+- **`python3 scripts/do-pre-commit-checks.py --strict-format` passes with 0
+  failed/warned checks** (and `--mode paranoid --strict-format` before merge
+  when the environment supports integration tests)
 - No UI jank introduced
 - Manual verification is documented for behavior-sensitive UI changes
 - ADR created if a meaningful decision was made

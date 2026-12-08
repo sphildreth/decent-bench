@@ -42,6 +42,17 @@ ORDER BY album_count DESC
 LIMIT 100;
 ```
 
+## Compare two tables
+
+Use **Tools > Compare Tables...** to compare two tables in the open database.
+The schema section reports added, removed, and changed columns (type,
+nullability, default, generated, and key changes) plus index and constraint
+changes. The data section reports row counts and a bounded sample of changed or
+missing rows.
+
+Comparison reads both tables in pages, so it does not load full tables into
+memory. Tables without a primary key are matched by `rowid`.
+
 ## When results are empty
 
 An empty grid usually means the query ran successfully but returned no rows. Check filters, joins, and date ranges first.

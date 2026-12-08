@@ -8,6 +8,26 @@ Use the **Export** menu to export the active result set. This is the usual path 
 
 Available result export formats depend on the current build. CSV, JSON, and Excel are app-owned export paths. Parquet is planned but intentionally not enabled until the app has a dedicated Parquet implementation.
 
+## Re-run the last export
+
+Decent Bench saves the exported query, options, and destination for the
+workspace. **Export > Re-run Last Export** is enabled when that recipe still
+validates. If the destination file already exists, re-run asks before
+overwriting it.
+
+## Headless export
+
+From a terminal, `dbench query` runs SQL and exports or streams the result:
+
+```bash
+dbench query --database workspace.ddb --sql-file report.sql --format csv --out report.csv
+dbench query --database workspace.ddb --sql "SELECT * FROM tasks" --format ndjson
+```
+
+File destinations reuse the same writers as the GUI. `--out -` (the default)
+streams paged rows to stdout. `--limit` caps the row count. Excel requires a
+file destination. See the in-app CLI help or `dbench query --help`.
+
 ## Export a table
 
 Use table export when you want data from one table without writing a custom query. If you need filtering, sorting, joins, or renamed columns, write a query first and export the results instead.

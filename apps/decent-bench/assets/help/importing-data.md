@@ -55,6 +55,38 @@ browser page, document, or terminal. Decent Bench only reads the clipboard after
 you choose the import command. It never monitors clipboard contents
 continuously, and HTML clipboard content is sanitized before preview.
 
+## Re-running an import
+
+After a successful import, Decent Bench saves a recipe for that workspace.
+**Import > Re-run Last Import** is enabled when the recipe still validates: the
+source file must exist and still match the recorded size, modification time, and
+header fingerprint. If the target database file already exists, re-running asks
+for confirmation because it recreates that file.
+
+Re-run is available for the generic import wizard formats. The Excel, SQLite,
+and SQL-dump wizards keep their normal flow.
+
+## Importing multiple files (batch)
+
+Drop several files (or a folder) at once, or use **Import > Import Files...**.
+Decent Bench runs them one at a time into the open database, shows per-file
+progress, and keeps going when one file fails. Formats that need their own
+wizard are marked in the result list; use **Use wizard** next to the file.
+
+Cancel stops after the current file reaches a safe point. The file already being
+imported is rolled back, and the remaining files are marked cancelled.
+
+## Dry run before importing
+
+In the import wizard's final step, choose **Dry Run**. Decent Bench runs the
+same import into a temporary database and reports the tables and row counts it
+would create, plus any name conflicts with the open database and import
+warnings. Nothing is written to your database.
+
+Apply re-runs the same import against the real target. Discard deletes the
+temporary database. A dry run costs roughly one full import, so skip it for
+sources you already trust.
+
 ## Delimited, fixed-width, JSON, XML, Markdown, and HTML import
 
 Use the generic import wizard for delimited text, fixed-width text, structured

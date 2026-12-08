@@ -129,6 +129,17 @@ These are important, but were intentionally deferred beyond the shipped
 - More advanced SQL productivity features beyond the MVP set
 - Read-only Entity Relationship Diagram (ERD) viewer generated from foreign-key
   metadata, with table-preview navigation and PNG/JPG image export
+- Import and export **recipes** with re-run, fingerprint validation, and a
+  portable JSON format shared with the headless CLI (ADR-0068)
+- **Multi-file batch import** with per-file status, failure isolation, and
+  cancellation (ADR-0069)
+- **Safe import preview** through a temporary-file dry run that reports planned
+  tables, row counts, and name conflicts before touching the workspace
+  (ADR-0071)
+- **Schema and table-data diff** in the workspace, with paged comparison
+  (ADR-0070)
+- **Headless query/export** through `dbench query`, including streaming to
+  stdout and file export through the shared writers (ADR-0072)
 
 ### 3.3 Non-goals (explicitly out of scope for `v1.0.0`)
 - Managing external databases as first-class live query targets
