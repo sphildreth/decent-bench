@@ -154,7 +154,11 @@ endif()
 
 install(CODE "
   execute_process(
-    COMMAND \"${DART_EXECUTABLE}\" run tool/stage_decentdb_native.dart --bundle \"${CMAKE_INSTALL_PREFIX}\"
+    COMMAND \"${DART_EXECUTABLE}\" run tool/stage_decentdb_native.dart
+      --bundle \"${CMAKE_INSTALL_PREFIX}\"
+      --source \"$ENV{DECENTDB_NATIVE_PATH}\"
+      --migration-tool-source \"$ENV{DECENTDB_MIGRATE_PATH}\"
+      --cli-source \"$ENV{DECENTDB_CLI_PATH}\"
     WORKING_DIRECTORY \"${HEADLESS_IMPORT_PROJECT_DIR}\"
     RESULT_VARIABLE stage_decentdb_native_result
   )
