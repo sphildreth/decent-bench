@@ -10,6 +10,19 @@ Use **Tools > Run Query** to run the statement around the cursor. This is the fa
 
 Use **Tools > Run Buffer** when the editor contains a full script that should run together.
 
+## Parameter sets and query forms
+
+When a statement declares parameters, the SQL editor shows a typed field for
+each position and a **Parameter set** picker. Use **Save current values as a
+parameter set** (the bookmark button) to name the current values; later,
+choosing the set fills every field at once. The **Run** button next to the
+picker runs the query with the selected values.
+
+Sets are validated against the current query contract before they are saved or
+applied: a count, required value, or type mismatch is reported with the
+parameter name instead of failing later. Sets live in the workspace query
+library beside saved queries, so a report and its value presets stay together.
+
 ## Stop a query
 
 Use **Tools > Stop Query** if a query takes longer than expected. Cancellation is best effort, but the app should stay responsive while it asks the database to stop.
@@ -37,6 +50,19 @@ LIMIT 100;
 ```
 
 Add filters before removing the limit.
+
+## Provenance and audit
+
+Use **Tools > Provenance & Audit...** to review what touched the open
+workspace. Successful imports record the source path, a source fingerprint,
+format, target tables and row counts, warnings, and transform summary.
+Successful mutating SQL statements record the statement, affected-row count,
+and target tables. The log is local, keeps the newest 500 events, and can be
+cleared from the same dialog.
+
+Choose a table in the dialog to see its impact: provenance events, saved
+queries, and open tabs that reference it. This is a read-only audit view; it
+does not change the database.
 
 ## Risky statements
 

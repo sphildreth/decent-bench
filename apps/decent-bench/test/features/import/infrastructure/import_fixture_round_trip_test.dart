@@ -302,11 +302,13 @@ void main() async {
                 materializedTable.rows,
                 table.columns,
               );
-              final actualSignatures =
-                  _canonicalizeActualRows(actualRows, <_TypedColumn>[
-                    for (final column in table.columns)
-                      (name: column.targetName, targetType: column.targetType),
-                  ]);
+              final actualSignatures = _canonicalizeActualRows(
+                actualRows,
+                <_TypedColumn>[
+                  for (final column in table.columns)
+                    (name: column.targetName, targetType: column.targetType),
+                ],
+              );
               final expectedRowCount =
                   fixture.expectedRowCountsByTable[table.targetName];
               if (expectedRowCount != null) {
@@ -518,11 +520,13 @@ void main() async {
               sourcePath: sourcePath,
               table: table,
             );
-            final actualSignatures =
-                _canonicalizeActualRows(actualRows, <_TypedColumn>[
-                  for (final column in table.columns)
-                    (name: column.targetName, targetType: column.targetType),
-                ]);
+            final actualSignatures = _canonicalizeActualRows(
+              actualRows,
+              <_TypedColumn>[
+                for (final column in table.columns)
+                  (name: column.targetName, targetType: column.targetType),
+              ],
+            );
 
             expect(
               summary.rowsCopiedByTable[table.targetName],
@@ -697,11 +701,13 @@ void main() async {
                 materializedTable.rows,
                 sheet.columns,
               );
-              final actualSignatures =
-                  _canonicalizeActualRows(actualRows, <_TypedColumn>[
-                    for (final column in sheet.columns)
-                      (name: column.targetName, targetType: column.targetType),
-                  ]);
+              final actualSignatures = _canonicalizeActualRows(
+                actualRows,
+                <_TypedColumn>[
+                  for (final column in sheet.columns)
+                    (name: column.targetName, targetType: column.targetType),
+                ],
+              );
 
               expect(
                 summary.rowsCopiedByTable[sheet.targetName],
@@ -857,11 +863,13 @@ void main() async {
                 materializedTable.rows,
                 table.columns,
               );
-              final actualSignatures =
-                  _canonicalizeActualRows(actualRows, <_TypedColumn>[
-                    for (final column in table.columns)
-                      (name: column.targetName, targetType: column.targetType),
-                  ]);
+              final actualSignatures = _canonicalizeActualRows(
+                actualRows,
+                <_TypedColumn>[
+                  for (final column in table.columns)
+                    (name: column.targetName, targetType: column.targetType),
+                ],
+              );
 
               expect(
                 summary.rowsCopiedByTable[table.targetName] ?? 0,
@@ -1117,6 +1125,21 @@ Object? _canonicalizeTypedValue(Object? value, String targetType) {
   if (_isDecimalType(targetType)) {
     return _canonicalizeValue(_normalizeDecimalValue(value));
   }
+  if (targetType.trim().toUpperCase() == 'DATE') {
+    if (value is DateTime) {
+      final utc = value.toUtc();
+      final month = utc.month.toString().padLeft(2, '0');
+      final day = utc.day.toString().padLeft(2, '0');
+      return '${utc.year.toString().padLeft(4, '0')}-$month-$day';
+    }
+    if (value is String) {
+      final trimmed = value.trim();
+      if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(trimmed)) {
+        return trimmed.substring(0, 10);
+      }
+    }
+    return _canonicalizeValue(value);
+  }
   if (value is num) {
     return _canonicalizeValue(_normalizeNumericValue(value));
   }
@@ -1278,9 +1301,8 @@ DateTime? _tryParseSqliteTimestampValue(Object? value) {
 }
 
 DateTime? _tryParseTimeOnlyTimestampValue(String value) {
-  final match = RegExp(
-    r'^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?$',
-  ).firstMatch(value);
+  final match = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?$')
+      .firstMatch(value);
   if (match == null) {
     return null;
   }
@@ -1448,6 +1470,10 @@ bool _schemaTypeMatchesExpectation({
   final actualDecimal =
       actual.startsWith('DECIMAL') || actual.startsWith('NUMERIC');
   if (expectedDecimal && actualDecimal) {
+    return true;
+  }
+  // Enum labels are generated from the source values; compare the family only.
+  if (expected.startsWith('ENUM') && actual.startsWith('ENUM')) {
     return true;
   }
   return expected == actual;

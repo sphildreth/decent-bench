@@ -81,13 +81,89 @@ class SavedQuery {
   static const Object _unset = Object();
 }
 
+/// A reusable, named set of query parameter values.
+///
+/// Parameter sets live in the saved-query library (the ADR-0029 project
+/// contract) rather than a parallel store, so a saved report and its value
+/// presets travel together. See ADR-0074.
+class SavedParameterSet {
+  const SavedParameterSet({
+    required this.id,
+    required this.name,
+    required this.parameterJson,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+
+  /// JSON array matching the target query's parameter positions.
+  final String parameterJson;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  SavedParameterSet copyWith({
+    String? id,
+    String? name,
+    String? parameterJson,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return SavedParameterSet(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      parameterJson: parameterJson ?? this.parameterJson,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+}
+
 class SavedQueryLibrary {
-  const SavedQueryLibrary({this.configVersion = 1, this.queries = const []});
+  const SavedQueryLibrary({
+    this.configVersion = 1,
+    this.queries = const [],
+    this.parameterSets = const <SavedParameterSet>[],
+  });
 
   final int configVersion;
   final List<SavedQuery> queries;
+  final List<SavedParameterSet> parameterSets;
 
   static const SavedQueryLibrary empty = SavedQueryLibrary();
+
+  SavedParameterSet? parameterSetById(String id) {
+    for (final parameterSet in parameterSets) {
+      if (parameterSet.id == id) {
+        return parameterSet;
+      }
+    }
+    return null;
+  }
+
+  SavedQueryLibrary upsertParameterSet(SavedParameterSet parameterSet) {
+    final updated = <SavedParameterSet>[
+      for (final existing in parameterSets)
+        if (existing.id != parameterSet.id) existing,
+      parameterSet,
+    ]..sort((left, right) => left.name.compareTo(right.name));
+    return SavedQueryLibrary(
+      configVersion: configVersion,
+      queries: queries,
+      parameterSets: updated,
+    );
+  }
+
+  SavedQueryLibrary removeParameterSet(String id) {
+    return SavedQueryLibrary(
+      configVersion: configVersion,
+      queries: queries,
+      parameterSets: parameterSets
+          .where((parameterSet) => parameterSet.id != id)
+          .toList(growable: false),
+    );
+  }
 
   SavedQuery? queryById(String id) {
     for (final query in queries) {
@@ -116,13 +192,18 @@ class SavedQueryLibrary {
       final byFolder = left.folder.compareTo(right.folder);
       return byFolder != 0 ? byFolder : left.name.compareTo(right.name);
     });
-    return SavedQueryLibrary(configVersion: configVersion, queries: updated);
+    return SavedQueryLibrary(
+      configVersion: configVersion,
+      queries: updated,
+      parameterSets: parameterSets,
+    );
   }
 
   SavedQueryLibrary remove(String id) {
     return SavedQueryLibrary(
       configVersion: configVersion,
       queries: queries.where((query) => query.id != id).toList(),
+      parameterSets: parameterSets,
     );
   }
 
@@ -162,12 +243,27 @@ class SavedQueryLibrary {
       }
       buffer.writeln();
     }
+    for (final parameterSet in parameterSets) {
+      buffer
+        ..writeln('[[parameter_sets]]')
+        ..writeln('id = ${jsonEncode(parameterSet.id)}')
+        ..writeln('name = ${jsonEncode(parameterSet.name)}')
+        ..writeln('parameter_json = ${jsonEncode(parameterSet.parameterJson)}')
+        ..writeln(
+          'created_at = ${jsonEncode(parameterSet.createdAt.toUtc().toIso8601String())}',
+        )
+        ..writeln(
+          'updated_at = ${jsonEncode(parameterSet.updatedAt.toUtc().toIso8601String())}',
+        )
+        ..writeln();
+    }
     return buffer.toString();
   }
 
   static SavedQueryLibrary fromToml(String source) {
     var configVersion = 1;
     final builders = <_SavedQueryBuilder>[];
+    final parameterSetBuilders = <Map<String, Object?>>[];
     _SavedQueryBuilder? current;
     String section = 'root';
     Map<String, Object?>? currentNestedMap;
@@ -182,6 +278,14 @@ class SavedQueryLibrary {
         builders.add(current);
         section = 'query';
         currentNestedMap = null;
+        continue;
+      }
+      if (line == '[[parameter_sets]]') {
+        final map = <String, Object?>{};
+        parameterSetBuilders.add(map);
+        section = 'parameter_set';
+        current = null;
+        currentNestedMap = map;
         continue;
       }
       if (line == '[queries.contract]') {
@@ -219,6 +323,10 @@ class SavedQueryLibrary {
         }
         continue;
       }
+      if (section == 'parameter_set') {
+        currentNestedMap![key] = value;
+        continue;
+      }
       _requireCurrentQuery(current, line);
       if (section == 'query') {
         current!.fields[key] = value;
@@ -230,6 +338,7 @@ class SavedQueryLibrary {
     return SavedQueryLibrary(
       configVersion: configVersion,
       queries: builders.map((builder) => builder.build()).toList(),
+      parameterSets: _buildParameterSets(parameterSetBuilders),
     );
   }
 }
@@ -444,6 +553,34 @@ void _requireCurrentQuery(_SavedQueryBuilder? current, String line) {
   if (current == null) {
     throw FormatException('Saved query TOML section before [[queries]]: $line');
   }
+}
+
+List<SavedParameterSet> _buildParameterSets(
+  List<Map<String, Object?>> builders,
+) {
+  final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  final result = <SavedParameterSet>[];
+  for (final fields in builders) {
+    final id = (fields['id'] as String?)?.trim() ?? '';
+    final name = (fields['name'] as String?)?.trim() ?? '';
+    if (id.isEmpty || name.isEmpty) {
+      continue;
+    }
+    final created =
+        DateTime.tryParse(fields['created_at'] as String? ?? '') ?? epoch;
+    final updated =
+        DateTime.tryParse(fields['updated_at'] as String? ?? '') ?? created;
+    result.add(
+      SavedParameterSet(
+        id: id,
+        name: name,
+        parameterJson: fields['parameter_json'] as String? ?? '',
+        createdAt: created,
+        updatedAt: updated,
+      ),
+    );
+  }
+  return result;
 }
 
 class _SavedQueryBuilder {

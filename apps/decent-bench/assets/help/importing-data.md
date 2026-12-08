@@ -150,6 +150,27 @@ Before the final import, review:
 - Type overrides
 - Any warnings shown by the wizard
 
+The wizard explains each inferred type with a confidence and a short reason.
+It recognizes common shapes such as ISO dates (`DATE`), currency notation
+(`DECIMAL`), UUIDs, and low-cardinality categorical values. Some inferences are
+recommendations rather than defaults: an enum candidate is offered in the type
+picker, but the wizard keeps `TEXT` so a later import is not silently limited to
+today's labels, and geo-shaped text stays `TEXT` rather than being converted
+lossily.
+
+Column-name hints protect identifiers: email, phone, and postal-code columns
+default to `TEXT` even when their values happen to look numeric.
+
+### Reusable type profiles
+
+If the same export arrives repeatedly, choose **Save as profile** on the
+Transforms step. A profile records the column-name to target-type choices for
+the focused table and stores them once per user in
+`<config>/type-profiles.json`. On the next import, select the profile from the
+**Type profile** list to apply its rules to the whole source. The original
+inference and the profile override are both visible, and the import still needs
+the normal preview and confirmation.
+
 Choose clear names up front. It makes later SQL easier to write and easier to understand.
 
 ## After import

@@ -35,6 +35,8 @@ import '../domain/data_quality_reports.dart';
 import '../domain/database_statistics.dart';
 import '../domain/saved_query_models.dart';
 import '../domain/sql_autocomplete.dart';
+import '../domain/database_search.dart';
+import '../domain/results_grid_tools.dart';
 import '../domain/sql_execution_target.dart';
 import '../domain/sql_editor_selection.dart';
 import '../domain/sql_formatter.dart';
@@ -42,6 +44,7 @@ import '../domain/sql_risk_assessment.dart';
 import '../domain/workspace_file_entry.dart';
 import '../domain/workspace_models.dart';
 import '../infrastructure/app_lifecycle_service.dart';
+import '../infrastructure/database_search_gateway.dart';
 import '../infrastructure/decentdb_doctor_service.dart';
 import '../infrastructure/decentdb_migration_service.dart';
 import '../infrastructure/decentdb_web_console_service.dart';
@@ -56,7 +59,9 @@ import 'export_results_json_dialog.dart';
 import 'help/help_center_dialog.dart';
 import 'ms_sql_bak_import_dialog.dart';
 import 'log_viewer_dialog.dart';
+import 'global_search_dialog.dart';
 import 'preferences_dialog.dart';
+import 'provenance_dialog.dart';
 import 'table_diff_dialog.dart';
 import 'quality/data_quality_dashboard.dart';
 import 'quality/quality_report_export_dialog.dart';
@@ -201,6 +206,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   );
   final Map<String, ResultsGridInteractionState> _resultsStateByTabId =
       <String, ResultsGridInteractionState>{};
+  final Map<String, String> _parameterSetByTabId = <String, String>{};
 
   @override
   void initState() {
@@ -493,6 +499,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                     onFindNext: _findNext,
                                     onFindPrevious: _findPrevious,
                                     onCloseFind: _hideFindBar,
+                                    parameterSets: controller.parameterSets,
+                                    activeParameterSetId:
+                                        _parameterSetByTabId[activeTab.id],
+                                    onApplyParameterSet:
+                                        _applyActiveParameterSet,
+                                    onSaveParameterSet: _saveActiveParameterSet,
+                                    onDeleteParameterSet:
+                                        _deleteActiveParameterSet,
                                   ),
                                   resultsPane: Focus(
                                     focusNode: _resultsFocusNode,
@@ -534,6 +548,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                       tableEditabilityLabel: controller
                                           .tableEditabilityForTab(activeTab.id)
                                           .statusLabel,
+                                      onResultsFindChanged:
+                                          _handleResultsFindChanged,
+                                      onResultsFindNext: () =>
+                                          _findResults(reverse: false),
+                                      onResultsFindPrevious: () =>
+                                          _findResults(reverse: true),
+                                      onClearResultsFilter: _clearResultsFilter,
+                                      onClearResultsSort: _clearResultsSort,
+                                      onOpenResultsConditionalFormat:
+                                          _showResultsConditionalFormatDialog,
                                     ),
                                   ),
                                 ),
@@ -1307,6 +1331,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ? current.selectedCell
           : null,
       pinnedColumns: current.pinnedColumns.where(columns.contains).toSet(),
+      pageFilter: shouldResetForExecution
+          ? null
+          : current.pageFilter != null &&
+                columns.contains(current.pageFilter!.column)
+          ? current.pageFilter
+          : null,
+      pageSort: shouldResetForExecution
+          ? null
+          : current.pageSort != null &&
+                columns.contains(current.pageSort!.column)
+          ? current.pageSort
+          : null,
+      findQuery: shouldResetForExecution ? '' : current.findQuery,
+      conditionalFormats: current.conditionalFormats
+          .where((rule) => columns.contains(rule.column))
+          .toList(growable: false),
       cellOverrides: shouldResetForExecution
           ? const <ResultsGridCellKey, Object?>{}
           : Map<ResultsGridCellKey, Object?>.fromEntries(
@@ -1321,6 +1361,52 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
     _resultsStateByTabId[tabId] = normalized;
     return normalized;
+  }
+
+  Future<void> _applyActiveParameterSet(String id) async {
+    final issues = await widget.controller.applyParameterSet(id);
+    if (!mounted) {
+      return;
+    }
+    if (issues.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(issues.first.toString())));
+      return;
+    }
+    setState(() {
+      _parameterSetByTabId[widget.controller.activeTabId] = id;
+    });
+  }
+
+  Future<void> _saveActiveParameterSet(String name) async {
+    final set = await widget.controller.saveParameterSet(
+      name: name,
+      parameterJson: widget.controller.activeTab.parameterJson,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (set == null) {
+      final error = widget.controller.workspaceError;
+      if (error != null) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(error)));
+      }
+      return;
+    }
+    setState(() {
+      _parameterSetByTabId[widget.controller.activeTabId] = set.id;
+    });
+  }
+
+  Future<void> _deleteActiveParameterSet(String id) async {
+    await widget.controller.deleteParameterSet(id);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _parameterSetByTabId.removeWhere((_, value) => value == id);
+    });
   }
 
   void _selectResultsCell(int rowIndex, String columnName) {
@@ -1371,6 +1457,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       rowIndex: rowIndex,
       columnName: columnName,
     );
+    final gridState = _resultsStateFor(widget.controller.activeTab.id);
     if (!mounted) {
       return;
     }
@@ -1388,6 +1475,71 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           value: _ResultsCellMenuAction.copy,
           icon: Icons.copy_outlined,
           label: 'Copy',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.copyAsWhere,
+          icon: Icons.filter_alt_outlined,
+          label: 'Copy As WHERE',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.copyAsInsert,
+          icon: Icons.playlist_add_outlined,
+          label: 'Copy As INSERT',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.copyAsJson,
+          icon: Icons.data_object_outlined,
+          label: 'Copy As JSON',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.copyAsMarkdown,
+          icon: Icons.table_chart_outlined,
+          label: 'Copy As Markdown',
+        ),
+        const PopupMenuDivider(),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.filterByValue,
+          icon: Icons.filter_alt_outlined,
+          label: 'Filter By This Value',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.excludeValue,
+          icon: Icons.filter_alt_off_outlined,
+          label: 'Exclude This Value',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.clearPageFilter,
+          icon: Icons.filter_alt_off_outlined,
+          label: 'Clear Page Filter',
+          enabled: gridState.pageFilter != null,
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.sortAscending,
+          icon: Icons.arrow_upward_outlined,
+          label: 'Sort Ascending By This Column',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.sortDescending,
+          icon: Icons.arrow_downward_outlined,
+          label: 'Sort Descending By This Column',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.clearPageSort,
+          icon: Icons.sort_outlined,
+          label: 'Clear Page Sort',
+          enabled: gridState.pageSort != null,
+        ),
+        const PopupMenuDivider(),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.conditionalFormat,
+          icon: Icons.format_paint_outlined,
+          label: 'Conditional Formatting...',
+        ),
+        _popupMenuItem(
+          value: _ResultsCellMenuAction.clearConditionalFormats,
+          icon: Icons.format_color_reset_outlined,
+          label: 'Clear Conditional Formatting',
+          enabled: gridState.conditionalFormats.isNotEmpty,
         ),
         _popupMenuItem(
           value: _ResultsCellMenuAction.copySpatialWkb,
@@ -1446,6 +1598,42 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     switch (action) {
       case _ResultsCellMenuAction.copy:
         await _copyResultsSelection();
+        break;
+      case _ResultsCellMenuAction.copyAsWhere:
+        await _copyResultsAsWhere(rowIndex, columnName);
+        break;
+      case _ResultsCellMenuAction.copyAsInsert:
+        await _copyResultsAsInsert(rowIndex);
+        break;
+      case _ResultsCellMenuAction.copyAsJson:
+        await _copyResultsAsJson(rowIndex);
+        break;
+      case _ResultsCellMenuAction.copyAsMarkdown:
+        await _copyResultsAsMarkdown(rowIndex);
+        break;
+      case _ResultsCellMenuAction.filterByValue:
+        _applyResultsFilter(rowIndex, columnName, exclude: false);
+        break;
+      case _ResultsCellMenuAction.excludeValue:
+        _applyResultsFilter(rowIndex, columnName, exclude: true);
+        break;
+      case _ResultsCellMenuAction.clearPageFilter:
+        _clearResultsFilter();
+        break;
+      case _ResultsCellMenuAction.sortAscending:
+        _applyResultsSort(columnName, ascending: true);
+        break;
+      case _ResultsCellMenuAction.sortDescending:
+        _applyResultsSort(columnName, ascending: false);
+        break;
+      case _ResultsCellMenuAction.clearPageSort:
+        _clearResultsSort();
+        break;
+      case _ResultsCellMenuAction.conditionalFormat:
+        await _showResultsConditionalFormatDialog();
+        break;
+      case _ResultsCellMenuAction.clearConditionalFormats:
+        _clearResultsConditionalFormats();
         break;
       case _ResultsCellMenuAction.copySpatialWkb:
         await _copySelectedSpatialWkb(
@@ -1510,6 +1698,422 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _resultsStateByTabId[tabId] = current.copyWith(pinnedColumns: nextPinned);
     });
   }
+
+  static const double _resultsRowHeight = 36;
+
+  ResultsPageView _resultsPageView(
+    QueryTabState tab,
+    ResultsGridInteractionState state,
+  ) {
+    final usePlaceholderContent = _usePlaceholderContent(widget.controller);
+    return buildResultsPageView(
+      rows: resolveResultsRows(
+        tab,
+        usePlaceholderContent: usePlaceholderContent,
+      ),
+      columns: resolveResultsColumns(
+        tab,
+        usePlaceholderContent: usePlaceholderContent,
+      ),
+      filter: state.pageFilter,
+      sort: state.pageSort,
+    );
+  }
+
+  Map<String, String?> _resultsTypeNames(QueryTabState tab) {
+    return <String, String?>{
+      for (final contract in tab.resultColumnContracts)
+        contract.name: contract.typeName,
+    };
+  }
+
+  String? _resultTypeName(QueryTabState tab, String columnName) {
+    return _resultsTypeNames(tab)[columnName];
+  }
+
+  String _resultsInsertTable(QueryTabState tab) {
+    final tables = tab.resultColumnContracts
+        .map((contract) => contract.sourceTable)
+        .whereType<String>()
+        .where((table) => table.trim().isNotEmpty)
+        .toSet();
+    return tables.length == 1 ? tables.single : 'results';
+  }
+
+  Map<String, Object?> _resultsRowValues(
+    QueryTabState tab,
+    ResultsGridInteractionState state,
+    List<String> columns,
+    int rowIndex,
+  ) {
+    final usePlaceholderContent = _usePlaceholderContent(widget.controller);
+    return <String, Object?>{
+      for (final column in columns)
+        column: resolveResultsCellValue(
+          tab,
+          state,
+          rowIndex,
+          column,
+          usePlaceholderContent: usePlaceholderContent,
+        ),
+    };
+  }
+
+  Future<void> _copyResultsText(String text) {
+    return Clipboard.setData(ClipboardData(text: text));
+  }
+
+  Future<void> _copyResultsAsWhere(int rowIndex, String columnName) async {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    final usePlaceholderContent = _usePlaceholderContent(widget.controller);
+    final value = resolveResultsCellValue(
+      tab,
+      state,
+      rowIndex,
+      columnName,
+      usePlaceholderContent: usePlaceholderContent,
+    );
+    await _copyResultsText(
+      resultsWhereClause(
+        columnName,
+        value,
+        typeName: _resultTypeName(tab, columnName),
+      ),
+    );
+  }
+
+  Future<void> _copyResultsAsInsert(int rowIndex) async {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    await _copyResultsText(
+      resultsInsertStatement(
+        table: _resultsInsertTable(tab),
+        columns: columns,
+        row: _resultsRowValues(tab, state, columns, rowIndex),
+        typeNames: _resultsTypeNames(tab),
+      ),
+    );
+  }
+
+  Future<void> _copyResultsAsJson(int rowIndex) async {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    await _copyResultsText(
+      resultsJsonRecord(
+        columns,
+        _resultsRowValues(tab, state, columns, rowIndex),
+        typeNames: _resultsTypeNames(tab),
+      ),
+    );
+  }
+
+  Future<void> _copyResultsAsMarkdown(int rowIndex) async {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    final rowIndexes = state.selectedRows.isEmpty
+        ? <int>[rowIndex]
+        : (state.selectedRows.toList()..sort());
+    await _copyResultsText(
+      resultsMarkdownTable(columns, <Map<String, Object?>>[
+        for (final index in rowIndexes)
+          _resultsRowValues(tab, state, columns, index),
+      ]),
+    );
+  }
+
+  void _applyResultsFilter(
+    int rowIndex,
+    String columnName, {
+    required bool exclude,
+  }) {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    final value = resolveResultsCellValue(
+      tab,
+      state,
+      rowIndex,
+      columnName,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        pageFilter: ResultsPageFilter(
+          column: columnName,
+          value: value,
+          exclude: exclude,
+        ),
+        findQuery: '',
+      );
+    });
+  }
+
+  void _clearResultsFilter() {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(pageFilter: null);
+    });
+  }
+
+  void _applyResultsSort(String columnName, {required bool ascending}) {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        pageSort: ResultsPageSort(column: columnName, ascending: ascending),
+      );
+    });
+  }
+
+  void _clearResultsSort() {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(pageSort: null);
+    });
+  }
+
+  void _handleResultsFindChanged(String query) {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(findQuery: query);
+    });
+    if (query.trim().isNotEmpty) {
+      _findResults(reverse: false);
+    }
+  }
+
+  void _findResults({required bool reverse}) {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    if (state.findQuery.trim().isEmpty) {
+      return;
+    }
+    final view = _resultsPageView(tab, state);
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    final selected = state.selectedCell;
+    final after = selected == null
+        ? null
+        : ResultsFindMatch(
+            displayRowIndex: view.sourceIndexes.indexOf(selected.rowIndex),
+            sourceRowIndex: selected.rowIndex,
+            column: selected.columnName,
+          );
+    final match = findResultsMatch(
+      view: view,
+      columns: columns,
+      query: state.findQuery,
+      after: after,
+      reverse: reverse,
+    );
+    if (match == null) {
+      return;
+    }
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        selectedRows: <int>{match.sourceRowIndex},
+        selectedCell: ResultsGridCellSelection(
+          rowIndex: match.sourceRowIndex,
+          columnName: match.column,
+        ),
+      );
+    });
+    _scrollResultsToDisplayRow(match.displayRowIndex);
+  }
+
+  void _scrollResultsToDisplayRow(int displayRowIndex) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_resultsVerticalController.hasClients) {
+        return;
+      }
+      final target = (displayRowIndex * _resultsRowHeight) - 72;
+      final maxExtent = _resultsVerticalController.position.maxScrollExtent;
+      _resultsVerticalController.jumpTo(
+        target.clamp(0.0, maxExtent).toDouble(),
+      );
+    });
+  }
+
+  Future<void> _showResultsConditionalFormatDialog() async {
+    final tab = widget.controller.activeTab;
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    if (columns.isEmpty) {
+      return;
+    }
+    var column = columns.first;
+    var comparison = ResultsConditionalOperator.equals;
+    var operand = '';
+    var color = _conditionalFormatColors.first.$1;
+    final rule = await showDialog<ResultsConditionalFormat>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final needsOperand =
+                comparison != ResultsConditionalOperator.isEmpty &&
+                comparison != ResultsConditionalOperator.isNotEmpty;
+            return AlertDialog(
+              title: const Text('Conditional formatting'),
+              content: SizedBox(
+                width: 460,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    DropdownButtonFormField<String>(
+                      initialValue: column,
+                      decoration: const InputDecoration(labelText: 'Column'),
+                      items: <DropdownMenuItem<String>>[
+                        for (final value in columns)
+                          DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        setDialogState(() => column = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<ResultsConditionalOperator>(
+                      initialValue: comparison,
+                      decoration: const InputDecoration(labelText: 'Condition'),
+                      items: <DropdownMenuItem<ResultsConditionalOperator>>[
+                        for (final value in ResultsConditionalOperator.values)
+                          DropdownMenuItem<ResultsConditionalOperator>(
+                            value: value,
+                            child: Text(_conditionalOperatorLabel(value)),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) {
+                          return;
+                        }
+                        setDialogState(() => comparison = value);
+                      },
+                    ),
+                    if (needsOperand) ...<Widget>[
+                      const SizedBox(height: 12),
+                      TextField(
+                        decoration: const InputDecoration(labelText: 'Value'),
+                        onChanged: (value) => operand = value,
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (final entry in _conditionalFormatColors)
+                          ChoiceChip(
+                            label: Text(entry.$2),
+                            avatar: CircleAvatar(
+                              backgroundColor: entry.$1,
+                              radius: 8,
+                            ),
+                            selected: color.toARGB32() == entry.$1.toARGB32(),
+                            onSelected: (_) {
+                              setDialogState(() => color = entry.$1);
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(context).pop(
+                      ResultsConditionalFormat(
+                        column: column,
+                        comparison: comparison,
+                        operand: operand,
+                        colorValue: color.toARGB32(),
+                      ),
+                    );
+                  },
+                  child: const Text('Add rule'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (rule == null) {
+      return;
+    }
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        conditionalFormats: <ResultsConditionalFormat>[
+          for (final existing in state.conditionalFormats)
+            if (existing.column != rule.column) existing,
+          rule,
+        ],
+      );
+    });
+  }
+
+  void _clearResultsConditionalFormats() {
+    final tab = widget.controller.activeTab;
+    final state = _resultsStateFor(tab.id);
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        conditionalFormats: const <ResultsConditionalFormat>[],
+      );
+    });
+  }
+
+  static String _conditionalOperatorLabel(
+    ResultsConditionalOperator comparison,
+  ) {
+    return switch (comparison) {
+      ResultsConditionalOperator.equals => 'Equals',
+      ResultsConditionalOperator.notEquals => 'Does not equal',
+      ResultsConditionalOperator.contains => 'Contains',
+      ResultsConditionalOperator.greaterThan => 'Greater than',
+      ResultsConditionalOperator.lessThan => 'Less than',
+      ResultsConditionalOperator.isEmpty => 'Is empty',
+      ResultsConditionalOperator.isNotEmpty => 'Is not empty',
+    };
+  }
+
+  static const List<(Color, String)> _conditionalFormatColors =
+      <(Color, String)>[
+        (Color(0xFFFFF3CD), 'Yellow'),
+        (Color(0xFFD1E7DD), 'Green'),
+        (Color(0xFFF8D7DA), 'Red'),
+        (Color(0xFFCFE2FF), 'Blue'),
+        (Color(0xFFFFE5D9), 'Orange'),
+      ];
 
   Future<void> _showResultColumnStatistics(String columnName) async {
     final tab = widget.controller.activeTab;
@@ -1612,6 +2216,100 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _showGlobalSearchDialog() async {
+    final service = DatabaseSearchService(
+      gateway: BridgeDatabaseSearchGateway(widget.controller.queryGateway),
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (context) => GlobalSearchDialog(
+        schema: widget.controller.schema,
+        service: service,
+        onOpenHit: _openGlobalSearchHit,
+      ),
+    );
+  }
+
+  Future<void> _openGlobalSearchHit(DatabaseSearchHit hit) async {
+    final sql = hit.rowId == null
+        ? 'SELECT *\n'
+              'FROM ${quoteSearchSqlIdentifier(hit.table)}\n'
+              'LIMIT ${widget.controller.config.defaultPageSize};'
+        : 'SELECT *\n'
+              'FROM ${quoteSearchSqlIdentifier(hit.table)}\n'
+              'WHERE rowid = ${hit.rowId};';
+    widget.controller.createTab(sql: sql);
+    await widget.controller.runActiveTab();
+  }
+
+  Future<void> _showProvenanceDialog() async {
+    final tables = <String>{
+      for (final table in widget.controller.schema.tables) table.name,
+      for (final view in widget.controller.schema.views) view.name,
+    }.toList(growable: false)..sort();
+    await showDialog<void>(
+      context: context,
+      builder: (context) => ProvenanceDialog(
+        log: widget.controller.provenanceLog,
+        tables: tables,
+        savedQueries: widget.controller.savedQueries,
+        openTabs: widget.controller.tabs,
+        onClear: widget.controller.clearProvenance,
+      ),
+    );
+  }
+
+  List<String> _transformSummaryFor(GenericImportRequest? request) {
+    if (request == null) {
+      return const <String>[];
+    }
+    final summary = <String>[];
+    for (final table in request.tables) {
+      final plan = table.transformPlan;
+      if (plan.isEmpty) {
+        continue;
+      }
+      final items = <String>[
+        if (plan.rowFilters.isNotEmpty)
+          '${plan.rowFilters.length} row filter(s)',
+        if (plan.defaultValues.isNotEmpty)
+          '${plan.defaultValues.length} default value(s)',
+        if (plan.computedColumns.isNotEmpty)
+          '${plan.computedColumns.length} computed column(s)',
+        if (plan.columnOrder.isNotEmpty) 'column reordering',
+        if (plan.deduplication != null) 'deduplication',
+      ];
+      summary.add('${table.targetName}: ${items.join(', ')}');
+    }
+    return summary;
+  }
+
+  Future<void> _recordImportProvenance(
+    GenericImportDialogResult result, {
+    String? profileName,
+  }) async {
+    final summary = result.summary;
+    if (summary.rolledBack || summary.rowsCopiedByTable.isEmpty) {
+      return;
+    }
+    ImportSourceFingerprint? fingerprint;
+    try {
+      fingerprint = await ImportSourceFingerprint.compute(summary.sourcePath);
+    } on Object {
+      fingerprint = null;
+    }
+    await widget.controller.recordImportProvenance(
+      sourcePath: summary.sourcePath,
+      formatLabel: summary.formatLabel,
+      rowsByTable: summary.rowsCopiedByTable,
+      warnings: summary.warnings,
+      transforms: _transformSummaryFor(result.request),
+      profileName: profileName,
+      sourceSizeBytes: fingerprint?.sizeBytes,
+      sourceHeaderSha256: fingerprint?.headerSha256,
     );
   }
 
@@ -3092,6 +3790,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           enabled: controller.hasOpenDatabase,
         ),
         command(
+          id: 'tools_global_search',
+          label: 'Search Database...',
+          icon: Icons.manage_search_outlined,
+          onInvoke: _showGlobalSearchDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_provenance',
+          label: 'Provenance & Audit...',
+          icon: Icons.history_toggle_off_outlined,
+          onInvoke: _showProvenanceDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
           id: 'tools_database_doctor',
           label: 'Database Doctor',
           icon: Icons.medical_services_outlined,
@@ -3579,9 +4291,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       createIfMissing: false,
     );
     if (!result.summary.rolledBack) {
-      // Record after the workspace switch so the recipe lands in the library
-      // for the database that was just imported into.
-      await _recordImportRecipe(result);
+      // Record after the workspace switch so the recipe and provenance land
+      // in the library for the database that was just imported into.
+      final recipe = await _recordImportRecipe(result);
+      await _recordImportProvenance(result, profileName: recipe?.name);
     }
     if (result.runQualityAfterImport) {
       widget.controller.dataQuality.selectTable(null);
@@ -3667,10 +4380,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     await _loadRecipeLibrary(databasePath);
   }
 
-  Future<void> _recordImportRecipe(GenericImportDialogResult result) async {
+  Future<ImportRecipe?> _recordImportRecipe(
+    GenericImportDialogResult result,
+  ) async {
     final request = result.request;
     if (request == null) {
-      return;
+      return null;
     }
     ImportSourceFingerprint? fingerprint;
     try {
@@ -3702,11 +4417,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         error: error,
         databasePath: targetPath,
       );
-      return;
+      return null;
     }
     if (widget.controller.databasePath == targetPath) {
       await _loadRecipeLibrary(targetPath);
     }
+    return recipe;
   }
 
   Future<void> _rememberExportRecipe({
@@ -6246,6 +6962,18 @@ class _EditableFieldBinding {
 
 enum _ResultsCellMenuAction {
   copy,
+  copyAsWhere,
+  copyAsInsert,
+  copyAsJson,
+  copyAsMarkdown,
+  filterByValue,
+  excludeValue,
+  clearPageFilter,
+  sortAscending,
+  sortDescending,
+  clearPageSort,
+  conditionalFormat,
+  clearConditionalFormats,
   copySpatialWkb,
   copySpatialWkt,
   copySpatialGeoJson,

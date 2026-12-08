@@ -8,6 +8,32 @@ This file records notable project changes. It follows the
 
 ### Added
 
+- **Results grid page tools.** The results toolbar and cell menu now support
+  find-in-page, filter/exclude by value, page-local sort, conditional
+  formatting, and copy-as-WHERE/INSERT/JSON/Markdown. Every action stays
+  page-local: it never materialises the full result set or rewrites the query.
+  See `apps/decent-bench/assets/help/results-grid.md`.
+- **Explainable import inference.** The wizard now explains each inferred
+  target type with a confidence and reason, recognizes ISO dates, currency
+  notation, enum candidates, and geo-style text, and keeps identifiers such as
+  phone and postal-code columns as `TEXT`. Enum and geo inferences are
+  recommendations rather than automatic constraints.
+- **Reusable import type profiles.** `Save as profile` on the Transforms step
+  stores column-name to target-type rules in `<config>/type-profiles.json`;
+  the Type profile picker applies them to the whole source. See ADR-0073.
+- **Saved query parameter sets and query forms.** The SQL editor's typed
+  parameter panel now includes a set picker, save/delete actions, and a Run
+  button. Sets are validated against the query contract when saved and applied,
+  and live in the workspace query library. See ADR-0074.
+- **Provenance and audit log.** Successful imports record source path,
+  fingerprint, format, tables, row counts, warnings, and transforms; successful
+  mutating SQL records the statement, affected rows, and tables.
+  **Tools > Provenance & Audit...** shows the bounded local history and table
+  impact. See ADR-0075.
+- **Global database search.** **Tools > Search Database...** scans selected
+  tables and views in bounded, cancellable batches, streams hits with a row
+  preview, and opens a hit as a new query tab. See ADR-0076.
+
 - **Import and export recipes.** Successful generic imports and query exports
   now save a per-workspace recipe; `Import > Re-run Last Import` and
   `Export > Re-run Last Export` validate the source/destination and ask before

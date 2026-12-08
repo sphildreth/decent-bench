@@ -202,7 +202,7 @@ const Map<String, Map<String, String>> _htmlDataTypesTestColumnTypes =
         'double_col': 'FLOAT64',
         'numeric_col': 'DECIMAL(18,6)',
         'decimal_col': 'DECIMAL(18,6)',
-        'date_col': 'TIMESTAMP',
+        'date_col': 'DATE',
         'time_col': 'TIMESTAMP',
         'datetime_col': 'TIMESTAMP',
         'timestamp_col': 'TIMESTAMP',
@@ -217,7 +217,7 @@ const Map<String, Map<String, String>> _htmlDataTypesTestColumnTypes =
         'bool_as_word': 'TEXT',
       },
       'datetime_types': <String, String>{
-        'iso_date': 'TIMESTAMP',
+        'iso_date': 'DATE',
         'us_date': 'TIMESTAMP',
         'eu_date': 'TIMESTAMP',
         'iso_datetime': 'TIMESTAMP',

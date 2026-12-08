@@ -351,6 +351,39 @@ See ADR-0069.
 
 See ADR-0070.
 
+### 4.2e Saved query parameter sets
+
+- The SQL editor's typed parameter panel is the query form: it shows a field per
+  declared parameter, a saved-set picker, save/delete actions, and a Run button.
+- A parameter set is a named positional JSON array stored in the workspace
+  saved-query library (`[[parameter_sets]]`), beside saved reports.
+- Saving and applying validate value count, required/nullable positions, and
+  declared types, and report the offending parameter by name.
+- See ADR-0074.
+
+### 4.2f Provenance and audit
+
+- Successful imports record source path, source size/header hash, format,
+  target tables and row counts, warnings, and transform summary in a bounded
+  per-workspace log.
+- Successful mutating SQL records the statement, affected-row count, and
+  extracted target tables.
+- `Tools > Provenance & Audit...` shows the newest events and, for a selected
+  table, the provenance events, saved queries, and open tabs that reference it.
+- The log is local, capped at 500 events, user-clearable, and never synced.
+- See ADR-0075.
+
+### 4.2g Global database search
+
+- `Tools > Search Database...` searches values across explicitly selected tables
+  and views.
+- Each table is scanned with a parameterized, `LIMIT`-bounded query; binary and
+  spatial columns are skipped; results stream in batches and can be stopped
+  between tables.
+- A hit opens a new query tab at the matching row (`rowid` for tables, a bounded
+  preview for views).
+- See ADR-0076.
+
 ### 4.3 SQL editor and results tabs
 
 Each tab owns:
@@ -797,9 +830,13 @@ variants.
   - cell
   - row(s)
   - selection as TSV/CSV to clipboard
+  - cell as SQL `WHERE`, `INSERT`, JSON, or Markdown
+- page-local find, filter/exclude by value, sort, and conditional formatting
+  that never materialize the full result set or rewrite the query
+- column resize; reorder remains optional unless later promoted by issue or ADR
 
-Column resize and reorder are desirable but not mandatory for MVP unless later
-promoted by issue or ADR.
+Page-local tools are view-only. The query remains the source of truth and the
+active filter/sort is shown as a removable chip.
 
 ### 10.2 Pagination UI
 

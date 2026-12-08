@@ -27,6 +27,22 @@ Imported files sometimes contain surprising column names or mixed values. If the
 - Date-like values that may still be text
 - Duplicate column names from joins
 
+## Page tools
+
+The results toolbar has view-only tools that work on the rows already loaded:
+
+- **Find in page** searches the loaded page and selects the next or previous
+  match.
+- **Filter By This Value** and **Exclude This Value** hide rows locally. A
+  filter chip shows the active filter, and clearing it restores the page.
+- **Sort Ascending/Descending By This Column** reorders the loaded rows only.
+  Sorting does not fetch more rows and does not change the query.
+- **Conditional Formatting** colours cells that match a column rule.
+- The cell menu can copy the value as SQL `WHERE`, `INSERT`, JSON, or Markdown.
+
+Filters and sorts are page-local: they never materialise the full result set or
+change the SQL. Use SQL when you need to shape the whole result.
+
 ## Use SQL to shape results
 
 The grid is for viewing. Use SQL to sort, filter, rename, join, and compute values before exporting.

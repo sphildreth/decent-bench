@@ -12,6 +12,7 @@ import '../../../../app/theme_system/decent_bench_theme.dart';
 import '../../../../app/theme_system/decent_bench_theme_extension.dart';
 import '../../domain/explain_plan_visualization.dart';
 import '../../domain/result_visualization.dart';
+import '../../domain/results_grid_tools.dart';
 import '../../domain/workspace_models.dart';
 import '../../domain/workspace_shell_preferences.dart';
 import 'shell_pane_frame.dart';
@@ -54,6 +55,10 @@ class ResultsGridInteractionState {
     this.cellOverrides = const <ResultsGridCellKey, Object?>{},
     this.cellErrors = const <ResultsGridCellKey, String>{},
     this.executionGeneration = 0,
+    this.pageFilter,
+    this.pageSort,
+    this.findQuery = '',
+    this.conditionalFormats = const <ResultsConditionalFormat>[],
   });
 
   final Set<int> selectedRows;
@@ -62,6 +67,10 @@ class ResultsGridInteractionState {
   final Map<ResultsGridCellKey, Object?> cellOverrides;
   final Map<ResultsGridCellKey, String> cellErrors;
   final int executionGeneration;
+  final ResultsPageFilter? pageFilter;
+  final ResultsPageSort? pageSort;
+  final String findQuery;
+  final List<ResultsConditionalFormat> conditionalFormats;
 
   ResultsGridInteractionState copyWith({
     Set<int>? selectedRows,
@@ -70,6 +79,10 @@ class ResultsGridInteractionState {
     Map<ResultsGridCellKey, Object?>? cellOverrides,
     Map<ResultsGridCellKey, String>? cellErrors,
     int? executionGeneration,
+    Object? pageFilter = _unset,
+    Object? pageSort = _unset,
+    String? findQuery,
+    List<ResultsConditionalFormat>? conditionalFormats,
   }) {
     return ResultsGridInteractionState(
       selectedRows: selectedRows ?? this.selectedRows,
@@ -80,6 +93,14 @@ class ResultsGridInteractionState {
       cellOverrides: cellOverrides ?? this.cellOverrides,
       cellErrors: cellErrors ?? this.cellErrors,
       executionGeneration: executionGeneration ?? this.executionGeneration,
+      pageFilter: pageFilter == _unset
+          ? this.pageFilter
+          : pageFilter as ResultsPageFilter?,
+      pageSort: pageSort == _unset
+          ? this.pageSort
+          : pageSort as ResultsPageSort?,
+      findQuery: findQuery ?? this.findQuery,
+      conditionalFormats: conditionalFormats ?? this.conditionalFormats,
     );
   }
 
@@ -172,6 +193,12 @@ class ResultsPane extends StatelessWidget {
     this.onLoadHistoryEntry,
     this.onRunHistoryEntry,
     this.onClearHistory,
+    this.onResultsFindChanged,
+    this.onResultsFindNext,
+    this.onResultsFindPrevious,
+    this.onClearResultsFilter,
+    this.onClearResultsSort,
+    this.onOpenResultsConditionalFormat,
   });
 
   final QueryTabState activeTab;
@@ -192,6 +219,12 @@ class ResultsPane extends StatelessWidget {
   final ValueChanged<QueryHistoryEntry>? onLoadHistoryEntry;
   final Future<void> Function(QueryHistoryEntry entry)? onRunHistoryEntry;
   final VoidCallback? onClearHistory;
+  final ValueChanged<String>? onResultsFindChanged;
+  final VoidCallback? onResultsFindNext;
+  final VoidCallback? onResultsFindPrevious;
+  final VoidCallback? onClearResultsFilter;
+  final VoidCallback? onClearResultsSort;
+  final VoidCallback? onOpenResultsConditionalFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +237,16 @@ class ResultsPane extends StatelessWidget {
         pinnedColumnCount: interactionState.pinnedColumns.length,
         selectedRowCount: interactionState.selectedRows.length,
         tableEditabilityLabel: tableEditabilityLabel,
+        findQuery: interactionState.findQuery,
+        pageFilter: interactionState.pageFilter,
+        pageSort: interactionState.pageSort,
+        conditionalFormatCount: interactionState.conditionalFormats.length,
+        onFindChanged: onResultsFindChanged,
+        onFindNext: onResultsFindNext,
+        onFindPrevious: onResultsFindPrevious,
+        onClearFilter: onClearResultsFilter,
+        onClearSort: onClearResultsSort,
+        onOpenConditionalFormat: onOpenResultsConditionalFormat,
       ),
       padding: EdgeInsets.zero,
       child: Column(
@@ -259,53 +302,156 @@ class ResultsPane extends StatelessWidget {
   }
 }
 
-class _ResultsToolbar extends StatelessWidget {
+class _ResultsToolbar extends StatefulWidget {
   const _ResultsToolbar({
     required this.activeTab,
     required this.pinnedColumnCount,
     required this.selectedRowCount,
     required this.tableEditabilityLabel,
+    required this.findQuery,
+    required this.pageFilter,
+    required this.pageSort,
+    required this.conditionalFormatCount,
+    this.onFindChanged,
+    this.onFindNext,
+    this.onFindPrevious,
+    this.onClearFilter,
+    this.onClearSort,
+    this.onOpenConditionalFormat,
   });
 
   final QueryTabState activeTab;
   final int pinnedColumnCount;
   final int selectedRowCount;
   final String tableEditabilityLabel;
+  final String findQuery;
+  final ResultsPageFilter? pageFilter;
+  final ResultsPageSort? pageSort;
+  final int conditionalFormatCount;
+  final ValueChanged<String>? onFindChanged;
+  final VoidCallback? onFindNext;
+  final VoidCallback? onFindPrevious;
+  final VoidCallback? onClearFilter;
+  final VoidCallback? onClearSort;
+  final VoidCallback? onOpenConditionalFormat;
+
+  @override
+  State<_ResultsToolbar> createState() => _ResultsToolbarState();
+}
+
+class _ResultsToolbarState extends State<_ResultsToolbar> {
+  late final TextEditingController _findController = TextEditingController(
+    text: widget.findQuery,
+  );
+
+  @override
+  void didUpdateWidget(covariant _ResultsToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.findQuery.isEmpty && _findController.text.isNotEmpty) {
+      _findController.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _findController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final showFind = widget.onFindChanged != null;
     return Wrap(
       spacing: 6,
       runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         _InfoBadge(
           icon: Icons.push_pin_outlined,
-          label: 'Pinned $pinnedColumnCount',
+          label: 'Pinned ${widget.pinnedColumnCount}',
         ),
         _InfoBadge(
           icon: Icons.select_all_outlined,
-          label: 'Rows $selectedRowCount',
+          label: 'Rows ${widget.selectedRowCount}',
         ),
         _InfoBadge(
           icon: Icons.chat_bubble_outline,
-          label: 'Messages ${activeTab.messageHistory.length}',
+          label: 'Messages ${widget.activeTab.messageHistory.length}',
         ),
         _InfoBadge(
           icon: Icons.edit_note_outlined,
-          label: _shortLabel(tableEditabilityLabel),
+          label: _shortLabel(widget.tableEditabilityLabel),
         ),
         _InfoBadge(
-          icon: activeTab.resultRowLimitReached
+          icon: widget.activeTab.resultRowLimitReached
               ? Icons.warning_amber_outlined
-              : activeTab.hasMoreRows
+              : widget.activeTab.hasMoreRows
               ? Icons.unfold_more_outlined
               : Icons.check_circle_outline,
-          label: activeTab.resultRowLimitReached
+          label: widget.activeTab.resultRowLimitReached
               ? 'Row limit reached'
-              : activeTab.hasMoreRows
+              : widget.activeTab.hasMoreRows
               ? 'More rows available'
               : 'Page loaded',
         ),
+        if (widget.onOpenConditionalFormat != null)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: widget.conditionalFormatCount == 0
+                ? 'Conditional formatting'
+                : 'Conditional formatting (${widget.conditionalFormatCount})',
+            onPressed: widget.onOpenConditionalFormat,
+            icon: Icon(
+              Icons.format_paint_outlined,
+              size: 18,
+              color: widget.conditionalFormatCount == 0
+                  ? null
+                  : Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        if (widget.pageFilter != null)
+          InputChip(
+            key: const ValueKey<String>('results.filter.chip'),
+            avatar: const Icon(Icons.filter_alt_outlined, size: 16),
+            label: Text(widget.pageFilter!.label),
+            onDeleted: widget.onClearFilter,
+          ),
+        if (widget.pageSort != null)
+          InputChip(
+            key: const ValueKey<String>('results.sort.chip'),
+            avatar: const Icon(Icons.sort_outlined, size: 16),
+            label: Text('Sort ${widget.pageSort!.label}'),
+            onDeleted: widget.onClearSort,
+          ),
+        if (showFind)
+          SizedBox(
+            width: 220,
+            child: TextField(
+              key: const ValueKey<String>('results.find.field'),
+              controller: _findController,
+              decoration: const InputDecoration(
+                isDense: true,
+                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                hintText: 'Find in page',
+              ),
+              onChanged: widget.onFindChanged,
+              onSubmitted: (_) => widget.onFindNext?.call(),
+            ),
+          ),
+        if (showFind)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Previous match',
+            onPressed: widget.onFindPrevious,
+            icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 18),
+          ),
+        if (showFind)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Next match',
+            onPressed: widget.onFindNext,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+          ),
       ],
     );
   }
@@ -489,10 +635,17 @@ class _ResultsGridState extends State<_ResultsGrid> {
       widget.tab,
       usePlaceholderContent: widget.usePlaceholderContent,
     );
-    final rows = resolveResultsRows(
+    final allRows = resolveResultsRows(
       widget.tab,
       usePlaceholderContent: widget.usePlaceholderContent,
     );
+    final view = buildResultsPageView(
+      rows: allRows,
+      columns: columns,
+      filter: widget.interactionState.pageFilter,
+      sort: widget.interactionState.pageSort,
+    );
+    final rows = view.rows;
     final pinnedColumns = <String>[
       for (final column in columns)
         if (widget.interactionState.pinnedColumns.contains(column)) column,
@@ -573,17 +726,18 @@ class _ResultsGridState extends State<_ResultsGrid> {
                             itemExtent: _rowHeight,
                             itemCount: rows.length,
                             itemBuilder: (context, index) {
+                              final sourceRow = view.sourceIndexes[index];
                               final rowSelected = widget
                                   .interactionState
                                   .selectedRows
-                                  .contains(index);
+                                  .contains(sourceRow);
                               return Row(
                                 children: <Widget>[
                                   _RowHeaderCell(
                                     label: '${index + 1}',
                                     width: _rowHeaderWidth,
                                     selected: rowSelected,
-                                    onTap: () => widget.onSelectRow(index),
+                                    onTap: () => widget.onSelectRow(sourceRow),
                                   ),
                                   for (final column in pinnedColumns)
                                     _GridCell(
@@ -592,7 +746,7 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                         resolveResultsCellValue(
                                           widget.tab,
                                           widget.interactionState,
-                                          index,
+                                          sourceRow,
                                           column,
                                           usePlaceholderContent:
                                               widget.usePlaceholderContent,
@@ -600,15 +754,24 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                       ),
                                       width: _widthFor(column),
                                       pinned: true,
-                                      selected: _isCellSelected(index, column),
+                                      selected: _isCellSelected(
+                                        sourceRow,
+                                        column,
+                                      ),
                                       rowSelected: rowSelected,
-                                      edited: _isCellEdited(index, column),
-                                      errorText: _cellError(index, column),
-                                      onTap: () =>
-                                          widget.onSelectCell(index, column),
+                                      edited: _isCellEdited(sourceRow, column),
+                                      errorText: _cellError(sourceRow, column),
+                                      highlightColor: _highlightColorFor(
+                                        allRows[sourceRow][column],
+                                        column,
+                                      ),
+                                      onTap: () => widget.onSelectCell(
+                                        sourceRow,
+                                        column,
+                                      ),
                                       onSecondaryTapDown: (position) =>
                                           widget.onShowCellMenu(
-                                            index,
+                                            sourceRow,
                                             column,
                                             position,
                                           ),
@@ -665,10 +828,11 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                   itemExtent: _rowHeight,
                                   itemCount: rows.length,
                                   itemBuilder: (context, index) {
+                                    final sourceRow = view.sourceIndexes[index];
                                     final rowSelected = widget
                                         .interactionState
                                         .selectedRows
-                                        .contains(index);
+                                        .contains(sourceRow);
                                     return Row(
                                       children: <Widget>[
                                         for (final column in remainingColumns)
@@ -678,7 +842,7 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                               resolveResultsCellValue(
                                                 widget.tab,
                                                 widget.interactionState,
-                                                index,
+                                                sourceRow,
                                                 column,
                                                 usePlaceholderContent: widget
                                                     .usePlaceholderContent,
@@ -686,25 +850,29 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                             ),
                                             width: _widthFor(column),
                                             selected: _isCellSelected(
-                                              index,
+                                              sourceRow,
                                               column,
                                             ),
                                             rowSelected: rowSelected,
                                             edited: _isCellEdited(
-                                              index,
+                                              sourceRow,
                                               column,
                                             ),
                                             errorText: _cellError(
-                                              index,
+                                              sourceRow,
+                                              column,
+                                            ),
+                                            highlightColor: _highlightColorFor(
+                                              allRows[sourceRow][column],
                                               column,
                                             ),
                                             onTap: () => widget.onSelectCell(
-                                              index,
+                                              sourceRow,
                                               column,
                                             ),
                                             onSecondaryTapDown: (position) =>
                                                 widget.onShowCellMenu(
-                                                  index,
+                                                  sourceRow,
                                                   column,
                                                   position,
                                                 ),
@@ -763,6 +931,15 @@ class _ResultsGridState extends State<_ResultsGrid> {
       rowIndex: rowIndex,
       columnName: columnName,
     )];
+  }
+
+  Color? _highlightColorFor(Object? value, String column) {
+    for (final rule in widget.interactionState.conditionalFormats) {
+      if (rule.column == column && rule.matches(value)) {
+        return Color(rule.colorValue);
+      }
+    }
+    return null;
   }
 
   double _widthFor(String columnName) =>
@@ -851,6 +1028,7 @@ class _GridCell extends StatelessWidget {
     this.edited = false,
     this.pinned = false,
     this.errorText,
+    this.highlightColor,
     this.tooltip,
     this.onTap,
     this.onSecondaryTapDown,
@@ -868,6 +1046,7 @@ class _GridCell extends StatelessWidget {
   final bool edited;
   final bool pinned;
   final String? errorText;
+  final Color? highlightColor;
   final String? tooltip;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onSecondaryTapDown;
@@ -889,6 +1068,8 @@ class _GridCell extends StatelessWidget {
         ? tokens.colors.error.withValues(alpha: 0.16)
         : edited
         ? tokens.colors.warning.withValues(alpha: 0.18)
+        : highlightColor != null
+        ? highlightColor!
         : rowSelected
         ? tokens.resultsGrid.rowAltBackground
         : tokens.resultsGrid.rowBackground;
@@ -1158,8 +1339,7 @@ class _MessagesPanel extends StatelessWidget {
         : <QueryMessageEntry>[
             QueryMessageEntry(
               level: QueryMessageLevel.info,
-              message:
-                  'Ready. Execute a query to capture elapsed time, row counts, and warnings.',
+              message: 'Ready. Execute a query to capture elapsed time, row counts, and warnings.',
               timestamp: DateTime.now(),
             ),
           ];
@@ -1247,9 +1427,8 @@ class _HistoryPanel extends StatelessWidget {
             children: <Widget>[
               Text(
                 '${entries.length} entries',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: tokens.colors.textMuted,
-                ),
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: tokens.colors.textMuted),
               ),
               const Spacer(),
               TextButton.icon(
@@ -1415,9 +1594,8 @@ class _ExecutionPlanPanel extends StatelessWidget {
             color: tokens.colors.error.withValues(alpha: 0.14),
             child: Text(
               plan.errorMessage!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: tokens.colors.error),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: tokens.colors.error),
             ),
           ),
         Expanded(
@@ -1524,8 +1702,7 @@ class _ChartPanelState extends State<_ChartPanel> {
     if (columns.isEmpty || rows.isEmpty || inferred.yColumns.isEmpty) {
       return const _ExecutionPlanEmptyState(
         icon: Icons.bar_chart_outlined,
-        label:
-            'Run a result query with at least one numeric column to visualize loaded rows.',
+        label: 'Run a result query with at least one numeric column to visualize loaded rows.',
       );
     }
     final xColumn = _xColumn != null && inferred.xColumns.contains(_xColumn)
@@ -1900,7 +2077,8 @@ class _ExplainPlanTree extends StatelessWidget {
                           _PlanMetadataChip(label: 'est ${node.estimatedRows}'),
                         if (node.estimatedCost != null)
                           _PlanMetadataChip(
-                            label: 'cost ${node.estimatedCost!.toStringAsFixed(2)}',
+                            label:
+                                'cost ${node.estimatedCost!.toStringAsFixed(2)}',
                           ),
                         if (node.actualRows != null)
                           _PlanMetadataChip(label: 'actual ${node.actualRows}'),
@@ -1938,9 +2116,9 @@ class _PlanOperationBadge extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: tokens.colors.accent,
-              fontWeight: FontWeight.w700,
-            ),
+          color: tokens.colors.accent,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
@@ -2022,9 +2200,8 @@ class _InfoBadge extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: tokens.colors.textMuted),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: tokens.colors.textMuted),
           ),
         ],
       ),

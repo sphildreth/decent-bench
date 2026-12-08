@@ -33,6 +33,10 @@ class AppSupportPaths {
     return p.join(resolveConfigDirectoryPath(), 'workspaces');
   }
 
+  static String resolveTypeProfilesFilePath() {
+    return p.join(resolveConfigDirectoryPath(), 'type-profiles.json');
+  }
+
   static String resolveThemesDirectoryPath() {
     return p.join(resolveConfigDirectoryPath(), 'themes');
   }

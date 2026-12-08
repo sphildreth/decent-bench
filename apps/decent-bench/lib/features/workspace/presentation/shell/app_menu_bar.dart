@@ -163,6 +163,8 @@ class NativeAppMenuHost extends StatelessWidget {
               _platformCommandItem('tools_manage_quality_profiles'),
               _platformCommandItem('tools_export_quality_report'),
               _platformCommandItem('tools_compare_tables'),
+              _platformCommandItem('tools_provenance'),
+              _platformCommandItem('tools_global_search'),
             ],
           ),
           PlatformMenuItemGroup(
@@ -373,6 +375,8 @@ class AppMenuBar extends StatelessWidget {
               _commandItem('tools_view_log'),
               _commandItem('tools_query_history'),
               _commandItem('tools_database_statistics'),
+              _commandItem('tools_provenance'),
+              _commandItem('tools_global_search'),
               _commandItem('tools_database_doctor'),
               _commandItem('tools_open_web_console'),
               _commandItem('tools_manage_connections'),

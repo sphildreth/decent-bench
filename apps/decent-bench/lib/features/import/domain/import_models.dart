@@ -213,6 +213,9 @@ class ImportColumnDraft {
     required this.inferredTargetType,
     required this.targetType,
     required this.containsNulls,
+    this.inferenceReason,
+    this.inferenceConfidence,
+    this.inferenceSuggestions = const <String>[],
   });
 
   final String sourceName;
@@ -221,12 +224,25 @@ class ImportColumnDraft {
   final String targetType;
   final bool containsNulls;
 
+  /// Human-readable explanation for [inferredTargetType] (ADR-0073).
+  final String? inferenceReason;
+
+  /// 0..1 confidence reported by the inference service.
+  final double? inferenceConfidence;
+
+  /// Evidence that helps the user accept or reject the inference, such as the
+  /// observed enum labels or the detected geo notation.
+  final List<String> inferenceSuggestions;
+
   ImportColumnDraft copyWith({
     String? sourceName,
     String? targetName,
     String? inferredTargetType,
     String? targetType,
     bool? containsNulls,
+    String? inferenceReason,
+    double? inferenceConfidence,
+    List<String>? inferenceSuggestions,
   }) {
     return ImportColumnDraft(
       sourceName: sourceName ?? this.sourceName,
@@ -234,6 +250,9 @@ class ImportColumnDraft {
       inferredTargetType: inferredTargetType ?? this.inferredTargetType,
       targetType: targetType ?? this.targetType,
       containsNulls: containsNulls ?? this.containsNulls,
+      inferenceReason: inferenceReason ?? this.inferenceReason,
+      inferenceConfidence: inferenceConfidence ?? this.inferenceConfidence,
+      inferenceSuggestions: inferenceSuggestions ?? this.inferenceSuggestions,
     );
   }
 
@@ -244,6 +263,11 @@ class ImportColumnDraft {
       'inferredTargetType': inferredTargetType,
       'targetType': targetType,
       'containsNulls': containsNulls,
+      if (inferenceReason != null) 'inferenceReason': inferenceReason,
+      if (inferenceConfidence != null)
+        'inferenceConfidence': inferenceConfidence,
+      if (inferenceSuggestions.isNotEmpty)
+        'inferenceSuggestions': inferenceSuggestions,
     };
   }
 
@@ -254,6 +278,11 @@ class ImportColumnDraft {
       inferredTargetType: map['inferredTargetType']! as String,
       targetType: map['targetType']! as String,
       containsNulls: map['containsNulls']! as bool,
+      inferenceReason: map['inferenceReason'] as String?,
+      inferenceConfidence: (map['inferenceConfidence'] as num?)?.toDouble(),
+      inferenceSuggestions:
+          ((map['inferenceSuggestions'] as List?) ?? const <Object?>[])
+              .cast<String>(),
     );
   }
 }

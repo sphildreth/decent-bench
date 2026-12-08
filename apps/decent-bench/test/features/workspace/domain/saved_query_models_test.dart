@@ -68,6 +68,60 @@ void main() {
     );
   });
 
+  test('saved query library round-trips parameter sets', () {
+    final library = SavedQueryLibrary(
+      parameterSets: <SavedParameterSet>[
+        SavedParameterSet(
+          id: 'params-1',
+          name: 'January',
+          parameterJson: '[2026, "north"]',
+          createdAt: DateTime.utc(2026, 1, 2),
+          updatedAt: DateTime.utc(2026, 1, 3),
+        ),
+        SavedParameterSet(
+          id: 'params-2',
+          name: 'February',
+          parameterJson: '[2026, "south"]',
+          createdAt: DateTime.utc(2026, 2, 2),
+          updatedAt: DateTime.utc(2026, 2, 3),
+        ),
+      ],
+    );
+
+    final parsed = SavedQueryLibrary.fromToml(library.toToml());
+
+    expect(parsed.parameterSets, hasLength(2));
+    expect(parsed.parameterSetById('params-1')!.name, 'January');
+    expect(
+      parsed.parameterSetById('params-2')!.parameterJson,
+      '[2026, "south"]',
+    );
+    expect(
+      parsed.parameterSetById('params-1')!.createdAt,
+      DateTime.utc(2026, 1, 2),
+    );
+  });
+
+  test('parameter sets are upserted by name and removed by id', () {
+    final createdAt = DateTime.utc(2026, 1, 1);
+    final first = SavedParameterSet(
+      id: 'params-1',
+      name: 'Default',
+      parameterJson: '[1]',
+      createdAt: createdAt,
+      updatedAt: createdAt,
+    );
+    final library = SavedQueryLibrary.empty.upsertParameterSet(first);
+    expect(library.parameterSets, hasLength(1));
+
+    final updated = first.copyWith(parameterJson: '[2]');
+    final afterUpdate = library.upsertParameterSet(updated);
+    expect(afterUpdate.parameterSets, hasLength(1));
+    expect(afterUpdate.parameterSets.single.parameterJson, '[2]');
+
+    expect(afterUpdate.removeParameterSet('params-1').parameterSets, isEmpty);
+  });
+
   test('workspace project resolves relative paths', () {
     const project = WorkspaceProjectFile(
       databasePath: 'data/tasks.ddb',

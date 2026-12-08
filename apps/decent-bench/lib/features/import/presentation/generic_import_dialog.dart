@@ -12,6 +12,9 @@ import '../../workspace/domain/import_target_types.dart';
 import '../../workspace/domain/workspace_models.dart';
 import '../application/import_sandbox_service.dart';
 import '../domain/import_models.dart';
+import '../domain/import_type_profiles.dart';
+import '../infrastructure/import_type_profile_store.dart';
+import '../infrastructure/type_inference_service.dart';
 import 'import_sandbox_dialog.dart';
 import '../infrastructure/import_execution_service.dart';
 import '../infrastructure/import_format_registry.dart';
@@ -35,6 +38,7 @@ class GenericImportDialog extends StatefulWidget {
     this.replayRequest,
     this.currentSchema,
     this.sandboxService,
+    this.profileStore,
   });
 
   final String initialSourcePath;
@@ -53,6 +57,9 @@ class GenericImportDialog extends StatefulWidget {
 
   /// Injectable for tests.
   final ImportSandboxService? sandboxService;
+
+  /// Injectable for tests; defaults to the user-level profile library.
+  final ImportTypeProfileStore? profileStore;
 
   @override
   State<GenericImportDialog> createState() => _GenericImportDialogState();
@@ -83,6 +90,12 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
   StreamSubscription<GenericImportUpdate>? _importSubscription;
   String? _error;
   List<String> _warnings = <String>[];
+  late final ImportTypeProfileStore _profileStore =
+      widget.profileStore ?? FileImportTypeProfileStore();
+  final TypeInferenceService _typeInferenceService =
+      const TypeInferenceService();
+  ImportTypeProfileLibrary _profileLibrary = ImportTypeProfileLibrary.empty;
+  String? _activeProfileId;
   bool _importIntoExistingTarget = false;
   bool _replaceExistingTarget = true;
   String? _focusedTableId;
@@ -161,6 +174,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
   void initState() {
     super.initState();
     _options = defaultGenericImportOptionsForModule(widget.initialFormat.key);
+    unawaited(_loadTypeProfiles());
     final replay = widget.replayRequest;
     if (replay != null) {
       _options = replay.options;
@@ -727,6 +741,44 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey<String>(
+                            'import.profile.${_activeProfileId ?? 'none'}.${_profileLibrary.profiles.length}',
+                          ),
+                          initialValue: _activeProfileId,
+                          decoration: const InputDecoration(
+                            labelText: 'Type profile',
+                            helperText:
+                                'Apply saved column-type rules to this source.',
+                          ),
+                          items: <DropdownMenuItem<String>>[
+                            const DropdownMenuItem<String>(
+                              value: null,
+                              child: Text('No profile'),
+                            ),
+                            for (final profile in _profileLibrary.profiles)
+                              DropdownMenuItem<String>(
+                                value: profile.id,
+                                child: Text(profile.name),
+                              ),
+                          ],
+                          onChanged: _applySelectedProfile,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      OutlinedButton.icon(
+                        onPressed: _inspection == null
+                            ? null
+                            : _saveCurrentTypesAsProfile,
+                        icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                        label: const Text('Save as profile'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: TextEditingController(text: focused.targetName),
                     onChanged: (value) {
@@ -763,8 +815,8 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                                 },
                                 decoration: InputDecoration(
                                   labelText: column.sourceName,
-                                  helperText:
-                                      'Inferred: ${column.inferredTargetType}',
+                                  helperText: _columnInferenceHelper(column),
+                                  helperMaxLines: 2,
                                 ),
                               ),
                             ),
@@ -776,14 +828,19 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                                 decoration: const InputDecoration(
                                   labelText: 'Target type',
                                 ),
-                                items: decentDbImportTargetTypes
-                                    .map(
-                                      (type) => DropdownMenuItem<String>(
-                                        value: type,
-                                        child: Text(type),
-                                      ),
-                                    )
-                                    .toList(growable: false),
+                                items:
+                                    <String>{
+                                          ...decentDbImportTargetTypes,
+                                          column.targetType,
+                                          column.inferredTargetType,
+                                        }
+                                        .map(
+                                          (type) => DropdownMenuItem<String>(
+                                            value: type,
+                                            child: Text(type),
+                                          ),
+                                        )
+                                        .toList(growable: false),
                                 onChanged: (value) {
                                   if (value == null) {
                                     return;
@@ -1432,6 +1489,165 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
         explanation: inspection.explanation,
       );
     });
+  }
+
+  String _columnInferenceHelper(ImportColumnDraft column) {
+    final confidence = column.inferenceConfidence;
+    final percent = confidence == null
+        ? ''
+        : ' (${(confidence * 100).round()}%)';
+    final parts = <String>['Inferred: ${column.inferredTargetType}$percent'];
+    final reason = column.inferenceReason?.trim();
+    if (reason != null && reason.isNotEmpty) {
+      parts.add(reason);
+    }
+    if (column.inferenceSuggestions.isNotEmpty &&
+        column.inferenceSuggestions.length <= 6) {
+      parts.add('Values: ${column.inferenceSuggestions.join(', ')}');
+    }
+    return parts.join(' - ');
+  }
+
+  Future<void> _loadTypeProfiles() async {
+    try {
+      final library = await _profileStore.load();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _profileLibrary = library;
+      });
+    } on Object catch (error) {
+      _logWarning(
+        'loadTypeProfiles',
+        'Could not load reusable type profiles.',
+        error: error,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _profileLibrary = ImportTypeProfileLibrary.empty;
+      });
+    }
+  }
+
+  void _applySelectedProfile(String? profileId) {
+    final inspection = _inspection;
+    if (profileId == null) {
+      setState(() {
+        _activeProfileId = null;
+      });
+      return;
+    }
+    final profile = _profileLibrary.byId(profileId);
+    if (profile == null || inspection == null) {
+      return;
+    }
+    final tables = inspection.tables
+        .map((table) {
+          final columns = _typeInferenceService.applyTypeProfile(
+            columns: table.columns,
+            profile: profile,
+          );
+          return table.copyWith(columns: columns);
+        })
+        .toList(growable: false);
+    setState(() {
+      _activeProfileId = profileId;
+      _inspection = GenericImportInspection(
+        sourcePath: inspection.sourcePath,
+        format: inspection.format,
+        options: inspection.options,
+        tables: tables,
+        warnings: inspection.warnings,
+        explanation: inspection.explanation,
+      );
+    });
+    _logInfo(
+      'applyTypeProfile',
+      'Applied type profile `${profile.name}`.',
+      details: <String, Object?>{'profile_id': profile.id},
+    );
+  }
+
+  Future<void> _saveCurrentTypesAsProfile() async {
+    final inspection = _inspection;
+    if (inspection == null || inspection.tables.isEmpty) {
+      return;
+    }
+    final name = await _promptProfileName();
+    if (!mounted || name == null || name.trim().isEmpty) {
+      return;
+    }
+    final focused = _focusedTable(inspection);
+    final now = DateTime.now().toUtc();
+    final profile = ImportTypeProfile(
+      id: 'profile-${now.microsecondsSinceEpoch}',
+      name: name.trim(),
+      rules: <ImportTypeProfileRule>[
+        for (final column in focused.columns)
+          ImportTypeProfileRule(
+            columnPattern: column.sourceName,
+            targetType: column.targetType,
+          ),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    );
+    final nextLibrary = _profileLibrary.upsert(profile);
+    try {
+      await _profileStore.save(nextLibrary);
+    } on Object catch (error) {
+      _logError(
+        'saveTypeProfile',
+        'Could not save the type profile.',
+        error: error,
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _profileLibrary = nextLibrary;
+    });
+    _applySelectedProfile(profile.id);
+  }
+
+  Future<String?> _promptProfileName() async {
+    final controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Save type profile'),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Profile name',
+                hintText: 'Monthly sales export',
+              ),
+              onSubmitted: (value) => Navigator.of(context).pop(value),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(controller.text),
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   bool get _supportsDelimitedOptions {

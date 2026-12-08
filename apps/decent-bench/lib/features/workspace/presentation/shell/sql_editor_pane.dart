@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../../../app/theme_system/decent_bench_theme_extension.dart';
 import '../../domain/app_config.dart';
+import '../../domain/saved_query_models.dart';
 import '../../domain/sql_autocomplete.dart';
 import '../../domain/workspace_models.dart';
 import 'shell_pane_frame.dart';
@@ -59,6 +60,11 @@ class SqlEditorPane extends StatelessWidget {
     this.errorLocationLabel,
     this.errorMessage,
     this.showRunBufferButton = false,
+    this.parameterSets = const <SavedParameterSet>[],
+    this.activeParameterSetId,
+    this.onApplyParameterSet,
+    this.onSaveParameterSet,
+    this.onDeleteParameterSet,
   });
 
   final List<QueryTabState> tabs;
@@ -107,6 +113,11 @@ class SqlEditorPane extends StatelessWidget {
   final String? errorLocationLabel;
   final String? errorMessage;
   final bool showRunBufferButton;
+  final List<SavedParameterSet> parameterSets;
+  final String? activeParameterSetId;
+  final ValueChanged<String>? onApplyParameterSet;
+  final Future<void> Function(String name)? onSaveParameterSet;
+  final ValueChanged<String>? onDeleteParameterSet;
 
   @override
   Widget build(BuildContext context) {
@@ -172,8 +183,15 @@ class SqlEditorPane extends StatelessWidget {
                   _ParameterContractPanel(
                     tab: activeTab,
                     zoomFactor: zoomFactor,
+                    parameterSets: parameterSets,
+                    activeParameterSetId: activeParameterSetId,
                     onChanged: (parameter, rawValue) =>
                         _updateParameterField(activeTab, parameter, rawValue),
+                    onApplyParameterSet: onApplyParameterSet,
+                    onSaveParameterSet: onSaveParameterSet,
+                    onDeleteParameterSet: onDeleteParameterSet,
+                    onRunQuery: onRunQuery,
+                    canRun: canRun,
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -397,47 +415,163 @@ class SqlEditorPane extends StatelessWidget {
   }
 }
 
-class _ParameterContractPanel extends StatelessWidget {
+class _ParameterContractPanel extends StatefulWidget {
   const _ParameterContractPanel({
     required this.tab,
     required this.zoomFactor,
+    required this.parameterSets,
+    required this.activeParameterSetId,
     required this.onChanged,
+    required this.onRunQuery,
+    required this.canRun,
+    this.onApplyParameterSet,
+    this.onSaveParameterSet,
+    this.onDeleteParameterSet,
   });
 
   final QueryTabState tab;
   final double zoomFactor;
+  final List<SavedParameterSet> parameterSets;
+  final String? activeParameterSetId;
   final void Function(QueryParameterContract parameter, String rawValue)
   onChanged;
+  final VoidCallback onRunQuery;
+  final bool canRun;
+  final ValueChanged<String>? onApplyParameterSet;
+  final Future<void> Function(String name)? onSaveParameterSet;
+  final ValueChanged<String>? onDeleteParameterSet;
+
+  @override
+  State<_ParameterContractPanel> createState() =>
+      _ParameterContractPanelState();
+}
+
+class _ParameterContractPanelState extends State<_ParameterContractPanel> {
+  Future<void> _saveAsSet() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save parameter set'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Set name',
+            hintText: 'January report',
+          ),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || name == null || name.trim().isEmpty) {
+      return;
+    }
+    await widget.onSaveParameterSet?.call(name.trim());
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = context.decentBenchTheme;
-    final values = _decodeParameterJsonArray(tab.parameterJson);
+    final values = _decodeParameterJsonArray(widget.tab.parameterJson);
+    final activeSetId =
+        widget.parameterSets.any(
+          (parameterSet) => parameterSet.id == widget.activeParameterSetId,
+        )
+        ? widget.activeParameterSetId
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(
-          'Typed parameters',
-          style: theme.textTheme.labelLarge?.copyWith(
-            color: tokens.editor.tabActiveText,
-            fontWeight: FontWeight.w700,
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              'Typed parameters',
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: tokens.editor.tabActiveText,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey<String>(
+                  'sql_editor.parameter_set.${activeSetId ?? 'none'}.${widget.parameterSets.length}',
+                ),
+                initialValue: activeSetId,
+                isDense: true,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  labelText: 'Parameter set',
+                ),
+                items: <DropdownMenuItem<String>>[
+                  for (final parameterSet in widget.parameterSets)
+                    DropdownMenuItem<String>(
+                      value: parameterSet.id,
+                      child: Text(
+                        parameterSet.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: widget.onApplyParameterSet == null
+                    ? null
+                    : (value) {
+                        if (value != null) {
+                          widget.onApplyParameterSet!(value);
+                        }
+                      },
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Save current values as a parameter set',
+              onPressed: widget.onSaveParameterSet == null ? null : _saveAsSet,
+              icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+            ),
+            if (activeSetId != null && widget.onDeleteParameterSet != null)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Delete parameter set',
+                onPressed: () => widget.onDeleteParameterSet!(activeSetId),
+                icon: const Icon(Icons.delete_outline, size: 18),
+              ),
+            FilledButton.icon(
+              onPressed: widget.canRun ? widget.onRunQuery : null,
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: const Text('Run'),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: <Widget>[
-            for (final parameter in tab.parameterContracts)
+            for (final parameter in widget.tab.parameterContracts)
               _ParameterContractField(
                 key: ValueKey<String>(
-                  'sql_editor.parameter.${tab.id}.${parameter.name}',
+                  'sql_editor.parameter.${widget.tab.id}.${parameter.name}',
                 ),
                 parameter: parameter,
                 value: _parameterValueAt(values, parameter),
-                zoomFactor: zoomFactor,
-                onChanged: (value) => onChanged(parameter, value),
+                zoomFactor: widget.zoomFactor,
+                onChanged: (value) => widget.onChanged(parameter, value),
               ),
           ],
         ),
@@ -1071,9 +1205,8 @@ class _AutocompletePopup extends StatelessWidget {
                 color: tokens.editor.tabInactiveBackground,
                 child: Text(
                   'Suggestions · Tab to accept',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: tokens.editor.tabInactiveText,
-                  ),
+                  style: Theme.of(context).textTheme.labelLarge
+                      ?.copyWith(color: tokens.editor.tabInactiveText),
                 ),
               ),
               Flexible(
@@ -1236,9 +1369,8 @@ class _StateChip extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-          color: textColor ?? tokens.editor.tabInactiveText,
-        ),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: textColor ?? tokens.editor.tabInactiveText),
       ),
     );
   }

@@ -32,6 +32,19 @@ Indexes and constraints help explain how a database is organized:
 - Primary keys identify rows.
 - Foreign keys describe relationships between tables.
 
+## Search across tables and views
+
+Use **Tools > Search Database...** when you have a value but not a table. Select
+the tables and views to scan, enter text, and press **Search**. Results stream in
+table by table, show the matching column and a short row preview, and are
+capped so a large database cannot freeze the app. Use **Stop** to cancel between
+tables.
+
+Click a hit to open its row in a new query tab. Tables navigate by `rowid`; views
+open a bounded preview because they do not expose a stable row identity. The
+search is a discovery tool, not an indexed lookup: narrowing the table selection
+keeps it fast.
+
 ## ERD view
 
 Use **Tools > Entity Relationship Diagram** to open a read-only relationship view. This is for understanding and navigation, not schema design.

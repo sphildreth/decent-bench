@@ -13,6 +13,8 @@ import 'diff_service.dart';
 import '../domain/app_config.dart';
 import '../domain/data_quality_models.dart';
 import '../domain/excel_import_models.dart';
+import '../domain/provenance_models.dart';
+import '../domain/query_parameter_sets.dart';
 import '../domain/saved_query_models.dart';
 import '../domain/sql_dump_import_models.dart';
 import '../domain/sqlite_import_models.dart';
@@ -26,6 +28,7 @@ import '../infrastructure/data_quality_runner.dart';
 import '../infrastructure/decentdb_bridge.dart';
 import '../infrastructure/decentdb_doctor_service.dart';
 import '../infrastructure/layout_persistence_service.dart';
+import '../infrastructure/provenance_store.dart';
 import '../infrastructure/saved_query_library_store.dart';
 import '../infrastructure/workspace_state_store.dart';
 
@@ -47,6 +50,7 @@ class WorkspaceController extends ChangeNotifier {
     WorkspaceConfigStore? configStore,
     WorkspaceStateStore? workspaceStateStore,
     SavedQueryLibraryStore? savedQueryLibraryStore,
+    ProvenanceStore? provenanceStore,
     LayoutPersistenceService? layoutPersistenceService,
     AppLogger? logger,
     AppConfig? initialConfig,
@@ -56,6 +60,7 @@ class WorkspaceController extends ChangeNotifier {
        _workspaceStateStore = workspaceStateStore ?? FileWorkspaceStateStore(),
        _savedQueryLibraryStore =
            savedQueryLibraryStore ?? FileSavedQueryLibraryStore(),
+       _provenanceStore = provenanceStore ?? FileProvenanceStore(),
        _layoutPersistenceService =
            layoutPersistenceService ?? const LayoutPersistenceService() {
     if (initialConfig != null) {
@@ -92,6 +97,7 @@ class WorkspaceController extends ChangeNotifier {
   final WorkspaceConfigStore _configStore;
   final WorkspaceStateStore _workspaceStateStore;
   final SavedQueryLibraryStore _savedQueryLibraryStore;
+  final ProvenanceStore _provenanceStore;
   final LayoutPersistenceService _layoutPersistenceService;
 
   AppConfig config = AppConfig.defaults();
@@ -99,12 +105,16 @@ class WorkspaceController extends ChangeNotifier {
   ToolingMetadata? toolingMetadata;
   late final BranchController branch;
   SavedQueryLibrary savedQueryLibrary = SavedQueryLibrary.empty;
+  ProvenanceLog provenanceLog = ProvenanceLog.empty;
   List<QueryTabState> tabs = const <QueryTabState>[];
   ExcelImportSession? excelImportSession;
   SqlDumpImportSession? sqlDumpImportSession;
   SqliteImportSession? sqliteImportSession;
   late final DataQualityController dataQuality;
   late final TableDataDiffService tableDiff;
+
+  Future<void> _provenanceSaveQueue = Future<void>.value();
+  int _provenanceSequence = 0;
 
   String? databasePath;
   String? engineVersion;
@@ -130,6 +140,15 @@ class WorkspaceController extends ChangeNotifier {
   StreamSubscription<SqliteImportUpdate>? _sqliteImportSubscription;
   bool _disposed = false;
   List<QueryHistoryEntry>? _queryHistoryCache;
+
+  QueryExecutionGateway get queryGateway => _gateway;
+
+  String get provenanceLocation {
+    final path = databasePath;
+    return path == null ? '' : _provenanceStore.describeLocation(path);
+  }
+
+  List<ProvenanceRecord> get provenanceRecords => provenanceLog.records;
 
   bool get hasOpenDatabase => databasePath != null;
   bool get hasExcelImportSession => excelImportSession != null;
@@ -350,6 +369,7 @@ class WorkspaceController extends ChangeNotifier {
       await _configStore.save(config);
       final restoredState = await _workspaceStateStore.load(session.path);
       await _loadSavedQueryLibrary(session.path);
+      await _loadProvenance(session.path);
       _restoreTabs(restoredState, notify: false);
       await refreshSchema(showLoadingState: false);
       branch.attachWorkspace(databasePath: session.path);
@@ -396,6 +416,7 @@ class WorkspaceController extends ChangeNotifier {
       await dataQuality.attachWorkspace(databasePath: null, schema: schema);
       branch.attachWorkspace(databasePath: null);
       savedQueryLibrary = SavedQueryLibrary.empty;
+      provenanceLog = ProvenanceLog.empty;
       _setWorkspaceError(error.toString());
       _resetTabs(notify: false, resetCounters: true);
       _logger.error(
@@ -1015,6 +1036,238 @@ class WorkspaceController extends ChangeNotifier {
     _safeNotify();
   }
 
+  List<SavedParameterSet> get parameterSets => savedQueryLibrary.parameterSets;
+
+  SavedParameterSet? parameterSetById(String id) {
+    return savedQueryLibrary.parameterSetById(id);
+  }
+
+  Future<SavedParameterSet?> saveParameterSet({
+    required String name,
+    required String parameterJson,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      workspaceError = 'Parameter set name is required.';
+      workspaceMessage = null;
+      _safeNotify();
+      return null;
+    }
+    if (!hasOpenDatabase) {
+      workspaceError = 'Open a DecentDB file before saving parameter sets.';
+      workspaceMessage = null;
+      _safeNotify();
+      return null;
+    }
+    final issues = validateParameterSetJson(
+      parameterJson,
+      activeTab.parameterContracts,
+    );
+    if (issues.isNotEmpty) {
+      workspaceError = issues.first.message;
+      workspaceMessage = null;
+      _safeNotify();
+      return null;
+    }
+    final now = DateTime.now().toUtc();
+    SavedParameterSet? existing;
+    for (final candidate in savedQueryLibrary.parameterSets) {
+      if (candidate.name.toLowerCase() == trimmedName.toLowerCase()) {
+        existing = candidate;
+        break;
+      }
+    }
+    final set = SavedParameterSet(
+      id: existing?.id ?? _createParameterSetId(),
+      name: trimmedName,
+      parameterJson: parameterJson,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+    savedQueryLibrary = savedQueryLibrary.upsertParameterSet(set);
+    await _persistSavedQueryLibrary();
+    workspaceError = null;
+    workspaceMessage = 'Saved parameter set "${set.name}".';
+    _safeNotify();
+    return set;
+  }
+
+  Future<List<ParameterSetIssue>> applyParameterSet(String id) async {
+    final set = savedQueryLibrary.parameterSetById(id);
+    if (set == null) {
+      workspaceError = 'Parameter set not found.';
+      workspaceMessage = null;
+      _safeNotify();
+      return const <ParameterSetIssue>[
+        ParameterSetIssue('Parameter set not found.'),
+      ];
+    }
+    final issues = validateParameterSetJson(
+      set.parameterJson,
+      activeTab.parameterContracts,
+    );
+    if (issues.isNotEmpty) {
+      workspaceError = issues.first.message;
+      workspaceMessage = null;
+      _safeNotify();
+      return issues;
+    }
+    _mutateActiveTab(
+      (tab) => tab.copyWith(parameterJson: set.parameterJson),
+      persist: true,
+    );
+    workspaceError = null;
+    workspaceMessage = 'Applied parameter set "${set.name}".';
+    _safeNotify();
+    return const <ParameterSetIssue>[];
+  }
+
+  Future<void> deleteParameterSet(String id) async {
+    final set = savedQueryLibrary.parameterSetById(id);
+    savedQueryLibrary = savedQueryLibrary.removeParameterSet(id);
+    await _persistSavedQueryLibrary();
+    workspaceError = null;
+    workspaceMessage = set == null
+        ? 'Parameter set library updated.'
+        : 'Deleted parameter set "${set.name}".';
+    _safeNotify();
+  }
+
+  String _createParameterSetId() {
+    return 'params-${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}';
+  }
+
+  Future<void> recordImportProvenance({
+    required String sourcePath,
+    required String formatLabel,
+    required Map<String, int> rowsByTable,
+    List<String> warnings = const <String>[],
+    List<String> transforms = const <String>[],
+    String? profileName,
+    int? sourceSizeBytes,
+    String? sourceHeaderSha256,
+  }) async {
+    final target = databasePath;
+    if (target == null || rowsByTable.isEmpty) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final totalRows = rowsByTable.values.fold<int>(
+      0,
+      (sum, value) => sum + value,
+    );
+    final record = ProvenanceRecord(
+      id: 'prov-${now.microsecondsSinceEpoch}-${_provenanceSequence++}',
+      kind: ProvenanceEventKind.import,
+      occurredAt: now,
+      databasePath: target,
+      summary:
+          'Imported $totalRows row(s) from ${p.basename(sourcePath)} '
+          'as $formatLabel.',
+      sourcePath: sourcePath,
+      sourceSizeBytes: sourceSizeBytes,
+      sourceHeaderSha256: sourceHeaderSha256,
+      formatLabel: formatLabel,
+      profileName: profileName,
+      tables: <ProvenanceTableRecord>[
+        for (final entry in rowsByTable.entries)
+          ProvenanceTableRecord(name: entry.key, rowCount: entry.value),
+      ],
+      warnings: warnings,
+      transforms: transforms,
+    );
+    provenanceLog = provenanceLog.add(record);
+    await _saveProvenance();
+    _safeNotify();
+  }
+
+  Future<void> recordMutationProvenance({
+    required String sql,
+    required int rowsAffected,
+  }) async {
+    final target = databasePath;
+    if (target == null) {
+      return;
+    }
+    final tables = tablesTouchedBySql(sql);
+    if (tables.isEmpty) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final record = ProvenanceRecord(
+      id: 'prov-${now.microsecondsSinceEpoch}-${_provenanceSequence++}',
+      kind: ProvenanceEventKind.mutation,
+      occurredAt: now,
+      databasePath: target,
+      summary:
+          'Executed ${_mutationVerb(sql)} on ${tables.join(', ')} '
+          '($rowsAffected affected row(s)).',
+      tables: <ProvenanceTableRecord>[
+        for (final table in tables) ProvenanceTableRecord(name: table),
+      ],
+      sql: sql,
+      rowsAffected: rowsAffected,
+    );
+    provenanceLog = provenanceLog.add(record);
+    await _saveProvenance();
+    _safeNotify();
+  }
+
+  Future<void> clearProvenance() async {
+    provenanceLog = provenanceLog.clear();
+    await _saveProvenance();
+    workspaceError = null;
+    workspaceMessage = 'Cleared provenance history.';
+    _safeNotify();
+  }
+
+  String _mutationVerb(String sql) {
+    final match = RegExp(
+      r'^\s*([A-Za-z]+)',
+      caseSensitive: false,
+    ).firstMatch(sql);
+    return (match?.group(1) ?? 'statement').toUpperCase();
+  }
+
+  Future<void> _loadProvenance(String databasePath) async {
+    try {
+      provenanceLog = await _provenanceStore.load(databasePath);
+    } catch (error, stackTrace) {
+      provenanceLog = ProvenanceLog.empty;
+      _logger.error(
+        category: 'workspace',
+        operation: 'load_provenance',
+        message: 'Could not load provenance history.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _saveProvenance() {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return Future<void>.value();
+    }
+    final snapshot = provenanceLog;
+    _provenanceSaveQueue = _provenanceSaveQueue.then((_) async {
+      try {
+        await _provenanceStore.save(targetPath, snapshot);
+      } catch (error, stackTrace) {
+        _logger.error(
+          category: 'workspace',
+          operation: 'persist_provenance',
+          message: 'Could not save provenance history.',
+          databasePath: targetPath,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    });
+    return _provenanceSaveQueue;
+  }
+
   void createTab({String? sql}) {
     final title = _newTabTitle();
     final tab = QueryTabState.initial(
@@ -1541,6 +1794,14 @@ class WorkspaceController extends ChangeNotifier {
             ),
           );
         }, notify: false);
+        if (page.rowsAffected != null) {
+          unawaited(
+            recordMutationProvenance(
+              sql: trimmedSql,
+              rowsAffected: page.rowsAffected!,
+            ),
+          );
+        }
         if (_shouldLoadExecutionPlan(sql: trimmedSql, page: page)) {
           unawaited(
             _loadExecutionPlanForTab(
