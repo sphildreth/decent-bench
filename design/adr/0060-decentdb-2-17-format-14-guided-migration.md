@@ -100,7 +100,6 @@ recovery handle if a downstream compatibility regression appears.
 
 ### References
 
-- Plan: `.kilo/plans/1785879082050-decentdb-2-17-upgrade.md`
 - ADR-0003 pinned capability baseline (updated for v2.17.0)
 - ADR-0025 git-dependency rationale (updated for v2.17.0)
 - ADR-0058 schema-snapshot parity (no change required)

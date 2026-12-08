@@ -528,7 +528,7 @@ def check_docs_links(ctx: Context, changes: ChangeSet) -> list[str]:
     for rel_path in changes.changed:
         if not rel_path.endswith(".md"):
             continue
-        if rel_path.startswith((".github/instructions/", ".kilo/")):
+        if rel_path.startswith(".github/instructions/"):
             continue
         text = _read(rel_path)
         for match in _LINK_RE.finditer(text):
