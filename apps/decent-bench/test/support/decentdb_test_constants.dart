@@ -3,4 +3,4 @@
 /// the engine so all engine-version expectations can flow from here.
 library;
 
-const String expectedDecentDbVersion = '2.17.0';
+const String expectedDecentDbVersion = '2.18.0';

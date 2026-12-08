@@ -797,7 +797,7 @@ def build_checks(ctx: Context, args: argparse.Namespace) -> list[Check]:
             key="flutter-test",
             title="flutter test (randomized order)",
             stage=2,
-            command=f"{_flutter_path(ctx)} test --test-randomize-ordering-seed random",
+            command=f"{_flutter_path(ctx)} test --test-randomize-ordering-seed random --timeout 180s",
             cwd=APP_ROOT,
             env=_flutter_env(ctx),
             applies=_is_dart_change,

@@ -5,19 +5,17 @@ import 'package:flutter/foundation.dart';
 import '../../../app/logging/app_logger.dart';
 import '../domain/workspace_shell_preferences.dart';
 
-typedef PersistShellPreferences =
-    Future<void> Function(
-      WorkspaceShellPreferences preferences, {
-      String? statusMessage,
-    });
+typedef PersistShellPreferences = Future<void> Function(
+  WorkspaceShellPreferences preferences, {
+  String? statusMessage,
+});
 
 class WorkspaceShellController extends ChangeNotifier {
   WorkspaceShellController({
     required WorkspaceShellPreferences initialPreferences,
-    required PersistShellPreferences onPersist,
+    required this._onPersist,
     AppLogger? logger,
   }) : _preferences = initialPreferences.normalized(),
-       _onPersist = onPersist,
        _logger = logger ?? const NoOpAppLogger();
 
   final PersistShellPreferences _onPersist;

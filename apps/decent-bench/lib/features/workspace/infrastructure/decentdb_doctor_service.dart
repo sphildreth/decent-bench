@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'decentdb_cli_resolver.dart';
 
-typedef DecentDbCliCommandRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+typedef DecentDbCliCommandRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 const List<String> kDoctorCategories = <String>[
   'header',
@@ -42,19 +44,20 @@ class DecentDbDoctorFinding {
       severity: severity,
       category: category,
       message: (json['message'] as String? ?? '').trim(),
-      recommendation: (json['recommendation'] as String? ??
-              json['recommendations'] as String?)
-          ?.trim(),
+      recommendation:
+          (json['recommendation'] as String? ??
+                  json['recommendations'] as String?)
+              ?.trim(),
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-        'id': id,
-        'severity': severity,
-        'category': category,
-        'message': message,
-        if (recommendation != null) 'recommendation': recommendation,
-      };
+    'id': id,
+    'severity': severity,
+    'category': category,
+    'message': message,
+    if (recommendation != null) 'recommendation': recommendation,
+  };
 }
 
 class DecentDbDoctorReport {
@@ -125,8 +128,7 @@ class DecentDbDoctorFailure implements Exception {
   String toDisplayMessage() {
     final parts = <String>[
       message,
-      if (cliPath.isNotEmpty)
-        'Command: $cliPath ${arguments.join(' ')}',
+      if (cliPath.isNotEmpty) 'Command: $cliPath ${arguments.join(' ')}',
       'Exit code: $exitCode',
       if (stdoutText.trim().isNotEmpty) 'Output:\n${stdoutText.trim()}',
       if (stderrText.trim().isNotEmpty) 'Error output:\n${stderrText.trim()}',
@@ -141,17 +143,16 @@ class DecentDbDoctorFailure implements Exception {
 /// Reads findings via `sys.doctor_findings` / `sys.fix_plan` for fallback
 /// use when the CLI cannot be resolved. Pass any function that runs the
 /// SQL and returns the row map list (e.g. via the workspace bridge).
-typedef DecentDbSysViewRunner =
-    Future<List<Map<String, Object?>>> Function(String sql);
+typedef DecentDbSysViewRunner = Future<List<Map<String, Object?>>> Function(
+  String sql,
+);
 
 class DecentDbDoctorService {
   DecentDbDoctorService({
-    DecentDbCliPathResolver? cliPathResolver,
+    this._cliPathResolver,
     DecentDbCliCommandRunner? commandRunner,
-    DecentDbSysViewRunner? sysViewRunner,
-  })  : _cliPathResolver = cliPathResolver,
-        _commandRunner = commandRunner ?? _defaultCommandRunner,
-        _sysViewRunner = sysViewRunner;
+    this._sysViewRunner,
+  }) : _commandRunner = commandRunner ?? _defaultCommandRunner;
 
   final DecentDbCliPathResolver? _cliPathResolver;
   final DecentDbCliCommandRunner _commandRunner;
@@ -169,12 +170,10 @@ class DecentDbDoctorService {
   }) {
     final args = <String>[
       'doctor',
-      '--db', databasePath,
+      '--db',
+      databasePath,
       if (format != null) '--format=$format' else '--format=json',
-      if (checks.isNotEmpty)
-        '--checks=${checks.join(',')}'
-      else
-        '--checks=all',
+      if (checks.isNotEmpty) '--checks=${checks.join(',')}' else '--checks=all',
       '--include-recommendations=$includeRecommendations',
       if (verifyAllIndexes) '--verify-indexes',
       for (final name in verifyIndexes)
@@ -300,8 +299,7 @@ class DecentDbDoctorService {
     } catch (error) {
       stopwatch.stop();
       throw DecentDbDoctorFailure(
-        message:
-            'sys.doctor_findings query failed: $error',
+        message: 'sys.doctor_findings query failed: $error',
         cliPath: '',
         arguments: const <String>[],
         exitCode: -1,
@@ -366,9 +364,7 @@ class DecentDbDoctorService {
     );
   }
 
-  static List<DecentDbDoctorFinding> _parseFindingsFromJson(
-    String stdoutText,
-  ) {
+  static List<DecentDbDoctorFinding> _parseFindingsFromJson(String stdoutText) {
     final trimmed = stdoutText.trim();
     if (trimmed.isEmpty) {
       return const <DecentDbDoctorFinding>[];
@@ -397,8 +393,9 @@ class DecentDbDoctorService {
       if (item is Map<String, Object?>) {
         findings.add(DecentDbDoctorFinding.fromJson(item));
       } else if (item is Map) {
-        findings.add(DecentDbDoctorFinding.fromJson(
-            item.cast<String, Object?>()));
+        findings.add(
+          DecentDbDoctorFinding.fromJson(item.cast<String, Object?>()),
+        );
       }
     }
     return List<DecentDbDoctorFinding>.unmodifiable(findings);

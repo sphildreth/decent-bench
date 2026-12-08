@@ -96,8 +96,10 @@ void main() {
       final module = manager.moduleForDetection(detection);
 
       expect(module.id, 'decentdb');
-      expect(module.support.implementation,
-          ImportModuleImplementation.directOpen);
+      expect(
+        module.support.implementation,
+        ImportModuleImplementation.directOpen,
+      );
     });
 
     test('resolves ZIP archive module via format key fallback', () {
@@ -225,9 +227,8 @@ void main() {
     test('detects ZIP archive with candidates', () async {
       final archive = Archive()
         ..addFile(ArchiveFile('data.csv', 14, 'id,name\n1,Ada\n'.codeUnits))
-        ..addFile(
-            ArchiveFile('report.json', 11, '[{"id":1}]'.codeUnits));
-      final zipBytes = ZipEncoder().encode(archive)!;
+        ..addFile(ArchiveFile('report.json', 11, '[{"id":1}]'.codeUnits));
+      final zipBytes = ZipEncoder().encode(archive);
       final file = File(p.join(tempDir.path, 'bundle.zip'))
         ..writeAsBytesSync(zipBytes, flush: true);
 
@@ -238,7 +239,7 @@ void main() {
     });
 
     test('detects GZip archive with inner candidate', () async {
-      final bytes = GZipEncoder().encode('id,name\n1,Ada\n'.codeUnits)!;
+      final bytes = GZipEncoder().encode('id,name\n1,Ada\n'.codeUnits);
       final file = File(p.join(tempDir.path, 'customers.csv.gz'))
         ..writeAsBytesSync(bytes, flush: true);
 
@@ -303,11 +304,9 @@ void main() {
   group('extractArchiveCandidate', () {
     test('extracts a CSV entry from a ZIP archive', () async {
       final archive = Archive()
-        ..addFile(
-            ArchiveFile('data.csv', 14, 'id,name\n1,Ada\n'.codeUnits))
-        ..addFile(
-            ArchiveFile('notes.txt', 6, 'hello'.codeUnits));
-      final zipBytes = ZipEncoder().encode(archive)!;
+        ..addFile(ArchiveFile('data.csv', 14, 'id,name\n1,Ada\n'.codeUnits))
+        ..addFile(ArchiveFile('notes.txt', 6, 'hello'.codeUnits));
+      final zipBytes = ZipEncoder().encode(archive);
       final archiveFile = File(p.join(tempDir.path, 'bundle.zip'))
         ..writeAsBytesSync(zipBytes, flush: true);
 
@@ -333,9 +332,8 @@ void main() {
 
     test('extracts a JSON entry from a ZIP archive', () async {
       final archive = Archive()
-        ..addFile(
-            ArchiveFile('records.json', 11, '[{"id":1}]'.codeUnits));
-      final zipBytes = ZipEncoder().encode(archive)!;
+        ..addFile(ArchiveFile('records.json', 11, '[{"id":1}]'.codeUnits));
+      final zipBytes = ZipEncoder().encode(archive);
       final archiveFile = File(p.join(tempDir.path, 'data.zip'))
         ..writeAsBytesSync(zipBytes, flush: true);
 
@@ -360,8 +358,7 @@ void main() {
 
     test('extracts a single file from GZip archive', () async {
       final originalContent = 'id,name\n1,Ada\n2,Lin\n';
-      final bytes =
-          GZipEncoder().encode(originalContent.codeUnits)!;
+      final bytes = GZipEncoder().encode(originalContent.codeUnits);
       final archiveFile = File(p.join(tempDir.path, 'data.csv.gz'))
         ..writeAsBytesSync(bytes, flush: true);
 
@@ -386,9 +383,8 @@ void main() {
 
     test('throws when ZIP entry is missing', () async {
       final archive = Archive()
-        ..addFile(
-            ArchiveFile('other.txt', 5, 'hello'.codeUnits));
-      final zipBytes = ZipEncoder().encode(archive)!;
+        ..addFile(ArchiveFile('other.txt', 5, 'hello'.codeUnits));
+      final zipBytes = ZipEncoder().encode(archive);
       final archiveFile = File(p.join(tempDir.path, 'bundle.zip'))
         ..writeAsBytesSync(zipBytes, flush: true);
 

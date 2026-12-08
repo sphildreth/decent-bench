@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'decentdb_cli_resolver.dart';
 
-typedef DecentDbCliCommandRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+typedef DecentDbCliCommandRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 class DecentDbLuaExtensionValidationResult {
   const DecentDbLuaExtensionValidationResult({
@@ -62,10 +64,9 @@ class DecentDbLuaExtensionValidationFailure implements Exception {
 
 class DecentDbLuaExtensionValidationService {
   DecentDbLuaExtensionValidationService({
-    DecentDbCliPathResolver? cliPathResolver,
+    this._cliPathResolver,
     DecentDbCliCommandRunner? commandRunner,
-  }) : _cliPathResolver = cliPathResolver,
-       _commandRunner = commandRunner ?? _defaultCommandRunner;
+  }) : _commandRunner = commandRunner ?? _defaultCommandRunner;
 
   final DecentDbCliPathResolver? _cliPathResolver;
   final DecentDbCliCommandRunner _commandRunner;

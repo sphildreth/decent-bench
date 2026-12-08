@@ -6,11 +6,8 @@ import 'package:decent_bench/features/import_modules/infrastructure/import_modul
 import '../domain/import_models.dart';
 
 class ImportFormatRegistry {
-  ImportFormatRegistry._({
-    ImportModuleCatalog? catalog,
-    ImportModuleRegistryAdapter adapter = const ImportModuleRegistryAdapter(),
-  }) : catalog = catalog ?? builtinImportModuleCatalog,
-       _adapter = adapter {
+  ImportFormatRegistry._({ImportModuleCatalog? catalog})
+    : catalog = catalog ?? builtinImportModuleCatalog {
     _formats = List<ImportFormatDefinition>.unmodifiable(
       this.catalog.modules.map(_adapter.toFormatDefinition),
     );
@@ -22,7 +19,8 @@ class ImportFormatRegistry {
   static final ImportFormatRegistry instance = ImportFormatRegistry._();
 
   final ImportModuleCatalog catalog;
-  final ImportModuleRegistryAdapter _adapter;
+  final ImportModuleRegistryAdapter _adapter =
+      const ImportModuleRegistryAdapter();
   late final List<ImportFormatDefinition> _formats;
   late final Map<ImportFormatKey, ImportFormatDefinition> _byKey;
 

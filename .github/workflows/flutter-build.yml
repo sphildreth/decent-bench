@@ -13,6 +13,8 @@ permissions:
 jobs:
   analyze-and-test:
     runs-on: ubuntu-latest
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
     steps:
       - name: Check out Decent Bench
@@ -24,7 +26,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          flutter-version: '3.41.9'
+          flutter-version: '3.50.2'
           cache: true
           cache-key: flutter-test-${{ runner.os }}-${{ hashFiles('apps/decent-bench/pubspec.lock') }}
 
@@ -96,11 +98,13 @@ jobs:
           # Fail instead of silently skipping the native-engine smoke tests if
           # the pinned DecentDB library is missing.
           REQUIRE_NATIVE: '1'
-        run: flutter test --coverage --test-randomize-ordering-seed random
+        run: flutter test --coverage --test-randomize-ordering-seed random --timeout 180s
 
       - name: Upload coverage to Codecov
+        if: ${{ env.CODECOV_TOKEN != '' }}
         uses: codecov/codecov-action@v5
         with:
+          token: ${{ env.CODECOV_TOKEN }}
           files: apps/decent-bench/coverage/lcov.info
           flags: unittests
           name: decent-bench-coverage
@@ -170,7 +174,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          channel: stable
+          flutter-version: '3.50.2'
           cache: true
 
       - name: Install Linux desktop build dependencies

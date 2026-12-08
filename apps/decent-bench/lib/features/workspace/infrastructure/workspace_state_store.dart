@@ -15,8 +15,7 @@ abstract class WorkspaceStateStore {
 }
 
 class FileWorkspaceStateStore implements WorkspaceStateStore {
-  FileWorkspaceStateStore({Directory? rootOverride})
-    : _rootOverride = rootOverride;
+  FileWorkspaceStateStore({this._rootOverride});
 
   final Directory? _rootOverride;
 

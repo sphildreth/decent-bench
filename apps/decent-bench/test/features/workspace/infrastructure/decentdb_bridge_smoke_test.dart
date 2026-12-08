@@ -13,10 +13,11 @@ import 'package:decent_bench/features/workspace/domain/workspace_models.dart';
 import 'package:decent_bench/features/workspace/infrastructure/decentdb_bridge.dart';
 import 'package:decent_bench/features/workspace/infrastructure/decentdb_native_release_asset.dart';
 import 'package:decent_bench/features/workspace/infrastructure/native_library_resolver.dart';
-import 'package:excel/excel.dart' as xls;
+import 'package:excel_community/excel_community.dart' as xls;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/decentdb_test_constants.dart';
+
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -628,9 +629,9 @@ INSERT INTO `metrics` VALUES ('Q1', 1200.50), ('Q2', 1800.25);
           pretty: false,
           includeMetadata: true,
         );
-        final jsonPayload =
-            jsonDecode(await File(jsonPath).readAsString())
-                as Map<String, Object?>;
+        final jsonPayload = jsonDecode(
+          await File(jsonPath).readAsString(),
+        ) as Map<String, Object?>;
         final jsonRows = jsonPayload['rows']! as List<Object?>;
         final jsonRow = jsonRows.single! as Map<String, Object?>;
         final jsonMetadata = jsonPayload['metadata']! as Map<String, Object?>;
@@ -2517,9 +2518,9 @@ ORDER BY o.order_id, i.sku
           pretty: false,
           includeMetadata: true,
         );
-        final jsonPayload =
-            jsonDecode(await File(jsonPath).readAsString())
-                as Map<String, Object?>;
+        final jsonPayload = jsonDecode(
+          await File(jsonPath).readAsString(),
+        ) as Map<String, Object?>;
         final jsonRows = jsonPayload['rows']! as List<Object?>;
         final jsonRow = jsonRows.single! as Map<String, Object?>;
 

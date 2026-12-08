@@ -4,11 +4,10 @@ import 'dart:io';
 
 import 'decentdb_cli_resolver.dart';
 
-typedef DecentDbCliProcessStarter =
-    Future<DecentDbCliProcessHandle> Function(
-      String executable,
-      List<String> arguments,
-    );
+typedef DecentDbCliProcessStarter = Future<DecentDbCliProcessHandle> Function(
+  String executable,
+  List<String> arguments,
+);
 
 class DecentDbWebConsoleLogLine {
   const DecentDbWebConsoleLogLine({
@@ -29,8 +28,8 @@ class DecentDbWebConsoleSession {
     required this.arguments,
     required this.startedAt,
     required this.environment,
-    required Completer<int> doneCompleter,
-  }) : _doneCompleter = doneCompleter;
+    required this._doneCompleter,
+  });
 
   final String cliPath;
   final String databasePath;
@@ -89,11 +88,10 @@ class DecentDbWebConsoleSession {
 
 class DecentDbWebConsoleService {
   DecentDbWebConsoleService({
-    DecentDbCliPathResolver? cliPathResolver,
+    this._cliPathResolver,
     DecentDbCliProcessStarter? processStarter,
     DateTime Function()? now,
-  }) : _cliPathResolver = cliPathResolver,
-       _processStarter = processStarter ?? _defaultProcessStarter,
+  }) : _processStarter = processStarter ?? _defaultProcessStarter,
        _now = now ?? DateTime.now;
 
   final DecentDbCliPathResolver? _cliPathResolver;
@@ -257,9 +255,8 @@ class DecentDbWebConsoleService {
     }
 
     if (session.consolePort == null) {
-      final portMatch = RegExp(
-        r'(?:127\.0\.0\.1|localhost):(?<port>\d{2,5})',
-      ).firstMatch(line);
+      final portMatch = RegExp(r'(?:127\.0\.0\.1|localhost):(?<port>\d{2,5})')
+          .firstMatch(line);
       final rawPort = portMatch?.namedGroup('port');
       final parsedPort = rawPort == null ? null : int.tryParse(rawPort);
       if (parsedPort != null) {

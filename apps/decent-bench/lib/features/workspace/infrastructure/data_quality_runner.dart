@@ -10,8 +10,9 @@ import '../domain/workspace_models.dart';
 import 'data_quality_repository.dart';
 import 'decentdb_bridge.dart';
 
-typedef DataQualityProgressCallback =
-    void Function(DataQualityProgress progress);
+typedef DataQualityProgressCallback = void Function(
+  DataQualityProgress progress,
+);
 
 class DataQualityProgress {
   const DataQualityProgress({
@@ -483,12 +484,11 @@ class PlannedValidationRule {
 
 class DataQualityRunner {
   DataQualityRunner({
-    required WorkspaceDatabaseGateway gateway,
+    required this._gateway,
     DataQualityRepository? repository,
     this.sqlPlanner = const DataQualitySqlPlanner(),
     this.rulePlanner = const ValidationRulePlanner(),
-  }) : _gateway = gateway,
-       _repository = repository ?? DataQualityRepository();
+  }) : _repository = repository ?? DataQualityRepository();
 
   final WorkspaceDatabaseGateway _gateway;
   final DataQualityRepository _repository;

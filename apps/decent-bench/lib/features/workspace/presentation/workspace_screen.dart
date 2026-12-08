@@ -828,8 +828,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           MapEntry('Temporary', object.temporary ? 'Yes' : 'No'),
           if (object.isTable && object.rowCount != null)
             MapEntry('Rows', '${object.rowCount}'),
-          if (object.isTable &&
-              object.primaryKeyColumns.isNotEmpty)
+          if (object.isTable && object.primaryKeyColumns.isNotEmpty)
             MapEntry('Primary key', object.primaryKeyColumns.join(', ')),
           if (object.isTable && object.foreignKeys.isNotEmpty)
             MapEntry('Foreign keys', '${object.foreignKeys.length}'),
@@ -873,10 +872,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               MapEntry('Temporary', index.temporary ? 'Yes' : 'No'),
               MapEntry('Columns', index.columns.join(', ')),
               if (index.includeColumns.isNotEmpty)
-                MapEntry(
-                  'Includes',
-                  index.includeColumns.join(', '),
-                ),
+                MapEntry('Includes', index.includeColumns.join(', ')),
               MapEntry('Fresh', index.fresh ? 'Yes' : 'No'),
               if (index.predicateSql != null && index.predicateSql!.isNotEmpty)
                 MapEntry('Predicate', index.predicateSql!),
@@ -1350,9 +1346,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     Offset globalPosition,
   ) async {
     _selectResultsCell(rowIndex, columnName);
-    final clipboardText = (await Clipboard.getData(
-      Clipboard.kTextPlain,
-    ))?.text?.trim();
+    final clipboardText = (await Clipboard.getData(Clipboard.kTextPlain))?.text
+        ?.trim();
     final canPaste = clipboardText != null && clipboardText.isNotEmpty;
     final canSetNull = _isSelectedResultsCellNullable(
       rowIndex: rowIndex,
@@ -1553,9 +1548,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
     await _showColumnStatisticsDialog(
       statistics,
-      note: canUseLoadedRows
-          ? null
-          : 'Open or run a result set containing this column to profile loaded values.',
+      note: canUseLoadedRows ? null : 'Open or run a result set containing this column to profile loaded values.',
     );
   }
 
@@ -2017,9 +2010,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Future<void> _pasteIntoFocusedField() async {
     if (_resultsFocusNode.hasFocus) {
       final pasteText = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-      final selectedCell = _resultsStateFor(
-        widget.controller.activeTabId,
-      ).selectedCell;
+      final selectedCell = _resultsStateFor(widget.controller.activeTabId)
+          .selectedCell;
       if (pasteText == null || pasteText.isEmpty || selectedCell == null) {
         return;
       }
@@ -3254,15 +3246,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       return;
     }
     final isBridgeTimeout =
-        openError.contains('worker request') || openError.contains('BridgeFailure');
+        openError.contains('worker request') ||
+        openError.contains('BridgeFailure');
     final explanation = isBridgeTimeout
         ? 'DecentDB worker timed out waiting for a response from the engine. '
-            'This usually means the engine itself is still working but the '
-            'bridge gave up first. Raise the Dart-side wait by setting '
-            'open_bridge_timeout_ms in the [database_open] section of '
-            'config.toml (default: 5 minutes). The underlying engine wait '
-            'is controlled separately by process_coordination_timeout_ms '
-            'and must always be smaller than the bridge timeout.'
+              'This usually means the engine itself is still working but the '
+              'bridge gave up first. Raise the Dart-side wait by setting '
+              'open_bridge_timeout_ms in the [database_open] section of '
+              'config.toml (default: 5 minutes). The underlying engine wait '
+              'is controlled separately by process_coordination_timeout_ms '
+              'and must always be smaller than the bridge timeout.'
         : DecentDbMigrationService.explainCoordinationTimeout(
             openError,
             databasePath: sourcePath,
@@ -3356,8 +3349,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Future<DecentDbInPlaceMigrationResult?>
-      _showInPlaceMigrationProgressDialog({
+  Future<DecentDbInPlaceMigrationResult?> _showInPlaceMigrationProgressDialog({
     required String sourcePath,
   }) {
     final migrationFuture = _migrationService.migrateInPlace(
@@ -3382,9 +3374,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                       const LinearProgressIndicator(),
                       const SizedBox(height: 16),
                       Text('Database: ${p.basename(sourcePath)}'),
-                      const Text(
-                        'Migrating to the current format in place…',
-                      ),
+                      const Text('Migrating to the current format in place…'),
                     ],
                   ),
                 ),
@@ -5371,7 +5361,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }) async {
     final controller = TextEditingController(text: initialValue);
     try {
-      return showDialog<String>(
+      return await showDialog<String>(
         context: context,
         builder: (context) {
           return AlertDialog(
@@ -5454,9 +5444,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   title: Text(shortcut.commandId.replaceAll('_', ' ')),
                   trailing: Text(
                     shortcut.displayLabel,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.labelLarge?.copyWith(fontFamily: 'monospace'),
+                    style: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(fontFamily: 'monospace'),
                   ),
                 );
               },

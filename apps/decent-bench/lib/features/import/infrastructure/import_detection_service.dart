@@ -243,7 +243,7 @@ class ImportDetectionService {
           warnings.add('Skipping non-file tar entry `$entryPath`.');
           continue;
         }
-        if (entry.isSymbolicLink || entry.nameOfLinkedFile.isNotEmpty) {
+        if (entry.isSymbolicLink || entry.isHardLink) {
           warnings.add(
             'Skipping tar link entry `$entryPath`; only regular files are '
             'supported.',
@@ -560,7 +560,9 @@ class ImportDetectionService {
     required String entryPath,
   }) async {
     if (_isUnsafeArchiveEntry(entryPath)) {
-      throw StateError('Refusing to extract unsafe archive entry `$entryPath`.');
+      throw StateError(
+        'Refusing to extract unsafe archive entry `$entryPath`.',
+      );
     }
     final archiveFile = File(archivePath);
     final fileLength = await archiveFile.length();
@@ -616,19 +618,12 @@ class ImportDetectionService {
       // Only regular files may be extracted. Symlink and hardlink members are
       // rejected before any bytes are read, which prevents an archive from
       // disclosing arbitrary local files through the temp directory.
-      if (!entry.isFile ||
-          entry.isSymbolicLink ||
-          entry.nameOfLinkedFile.isNotEmpty) {
+      if (!entry.isFile || entry.isSymbolicLink || entry.isHardLink) {
         throw StateError(
           'Refusing to extract non-regular tar entry `$entryPath`.',
         );
       }
       final content = entry.content;
-      if (content is! List<int>) {
-        throw StateError(
-          'Tar entry `$entryPath` has no readable content.',
-        );
-      }
       if (content.length > _maxExtractedEntryBytes) {
         throw StateError(
           'Archive entry `$entryPath` exceeds the '
@@ -689,9 +684,6 @@ class ImportDetectionService {
     // Archive member names are attacker-controlled. A leading '-' (or a path
     // segment starting with '-') could be interpreted as a program option by
     // any downstream tool, so reject it outright.
-    return normalized
-        .split('/')
-        .any((segment) => segment.startsWith('-'));
+    return normalized.split('/').any((segment) => segment.startsWith('-'));
   }
-
 }

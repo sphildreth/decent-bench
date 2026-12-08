@@ -7,9 +7,9 @@ import '../../domain/help/help_documentation.dart';
 class BundledHelpDocumentationRepository
     implements HelpDocumentationRepository {
   const BundledHelpDocumentationRepository({
-    AssetBundle? assetBundle,
+    this._assetBundle,
     this.manifestPath = 'assets/help/help_manifest.json',
-  }) : _assetBundle = assetBundle;
+  });
 
   final AssetBundle? _assetBundle;
   final String manifestPath;

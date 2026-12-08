@@ -1,5 +1,6 @@
 ## DecentDB Git Dependency Rationale
-**Date:** 2026-04-21 (updated 2026-08-04)
+**Date:** 2026-04-21
+**Updated:** 2026-12-08
 **Status:** Accepted
 
 ### Decision
@@ -12,7 +13,7 @@ decentdb:
   git:
     url: https://github.com/sphildreth/decentdb
     path: bindings/dart/dart
-    ref: v2.17.0
+    ref: v2.18.0
 ```
 
 This ADR documents the dependency strategy, not the pinned version. The

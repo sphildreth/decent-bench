@@ -13,9 +13,8 @@ abstract class WorkspaceConfigStore {
 }
 
 class AppConfigStore implements WorkspaceConfigStore {
-  AppConfigStore({File? fileOverride, AppLogger? logger})
-    : _fileOverride = fileOverride,
-      _logger = logger ?? const NoOpAppLogger();
+  AppConfigStore({this._fileOverride, AppLogger? logger})
+    : _logger = logger ?? const NoOpAppLogger();
 
   final File? _fileOverride;
   final AppLogger _logger;

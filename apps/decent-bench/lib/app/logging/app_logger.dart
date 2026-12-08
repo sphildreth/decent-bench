@@ -201,12 +201,9 @@ class NoOpAppLogger extends AppLogger {
 }
 
 class ClefAppLogger extends AppLogger {
-  ClefAppLogger({
-    String? logDirectory,
-    String? sessionLogFilePath,
-  }) : _logDirectory =
-            logDirectory ?? AppSupportPaths.resolveLogDirectoryPath('logs'),
-       _sessionLogFilePath = sessionLogFilePath;
+  ClefAppLogger({String? logDirectory, this._sessionLogFilePath})
+    : _logDirectory =
+          logDirectory ?? AppSupportPaths.resolveLogDirectoryPath('logs');
 
   final String _logDirectory;
   String? _sessionLogFilePath;
@@ -230,7 +227,10 @@ class ClefAppLogger extends AppLogger {
           .toIso8601String()
           .replaceAll(':', '-')
           .replaceAll('.', '-');
-      _sessionLogFilePath = p.join(_logDirectory, 'decent-bench-$timestamp.log');
+      _sessionLogFilePath = p.join(
+        _logDirectory,
+        'decent-bench-$timestamp.log',
+      );
     }
     final file = File(_sessionLogFilePath!);
     await file.parent.create(recursive: true);
@@ -298,14 +298,9 @@ class ClefAppLogger extends AppLogger {
       event['stackTrace'] = stackTrace.toString();
     }
     try {
-      file.writeAsStringSync(
-        '${jsonEncode(event)}\n',
-        mode: FileMode.append,
-      );
+      file.writeAsStringSync('${jsonEncode(event)}\n', mode: FileMode.append);
     } catch (_) {
-      debugPrint(
-        '[CLEF] Failed to write log entry: $message',
-      );
+      debugPrint('[CLEF] Failed to write log entry: $message');
     }
   }
 
@@ -324,10 +319,7 @@ class ClefAppLogger extends AppLogger {
 
   @override
   Future<void> dispose() async {
-    info(
-      category: 'app',
-      message: 'Application session ended.',
-    );
+    info(category: 'app', message: 'Application session ended.');
     _logFile = null;
   }
 }

@@ -7,8 +7,7 @@ import '../../../app/app_support_paths.dart';
 import '../domain/data_quality_models.dart';
 
 class DataQualityRepository {
-  DataQualityRepository({Directory? rootOverride})
-    : _rootOverride = rootOverride;
+  DataQualityRepository({this._rootOverride});
 
   final Directory? _rootOverride;
 

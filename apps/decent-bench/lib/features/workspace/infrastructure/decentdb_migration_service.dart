@@ -6,8 +6,10 @@ import 'package:path/path.dart' as p;
 import 'decentdb_native_release_asset.dart';
 
 typedef DecentDbMigrationToolPathResolver = Future<String> Function();
-typedef DecentDbMigrationProcessRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
+typedef DecentDbMigrationProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 class DecentDbMigrationResult {
   const DecentDbMigrationResult({
@@ -81,11 +83,10 @@ class DecentDbMigrationFailure implements Exception {
 
 class DecentDbMigrationService {
   DecentDbMigrationService({
-    DecentDbMigrationToolPathResolver? toolPathResolver,
+    this._toolPathResolver,
     DecentDbMigrationProcessRunner? processRunner,
     Map<String, String>? environment,
-  }) : _toolPathResolver = toolPathResolver,
-       _processRunner = processRunner ?? _defaultProcessRunner,
+  }) : _processRunner = processRunner ?? _defaultProcessRunner,
        _environment = environment ?? Platform.environment;
 
   static const String toolBaseName = 'decentdb-migrate';
@@ -141,21 +142,21 @@ class DecentDbMigrationService {
     }
     final coordNote = coordPath == null
         ? 'A stale <database>.ddb.coord file from a previous run can also '
-            'cause this. Closing other DecentDB-backed processes and '
-            'removing the .coord sidecar (it is rebuildable) usually '
-            'clears it. To raise the engine wait, set '
-            'process_coordination_timeout_ms in [database_open] of '
-            'config.toml. If the bridge wrapper times out first, also '
-            'raise open_bridge_timeout_ms (or set the '
-            'DECENT_BENCH_OPEN_TIMEOUT_MS environment variable).'
+              'cause this. Closing other DecentDB-backed processes and '
+              'removing the .coord sidecar (it is rebuildable) usually '
+              'clears it. To raise the engine wait, set '
+              'process_coordination_timeout_ms in [database_open] of '
+              'config.toml. If the bridge wrapper times out first, also '
+              'raise open_bridge_timeout_ms (or set the '
+              'DECENT_BENCH_OPEN_TIMEOUT_MS environment variable).'
         : 'A stale "$coordPath" sidecar file from a previous '
-            'run can also cause this. Closing other DecentDB-backed '
-            'processes and removing the .coord sidecar (it is rebuildable) '
-            'usually clears it. You can also raise the wait by setting '
-            'process_coordination_timeout_ms in the [database_open] '
-            'section of your config.toml (engine side). If the bridge '
-            'wrapper times out before the engine replies, also raise '
-            'open_bridge_timeout_ms (or DECENT_BENCH_OPEN_TIMEOUT_MS).';
+              'run can also cause this. Closing other DecentDB-backed '
+              'processes and removing the .coord sidecar (it is rebuildable) '
+              'usually clears it. You can also raise the wait by setting '
+              'process_coordination_timeout_ms in the [database_open] '
+              'section of your config.toml (engine side). If the bridge '
+              'wrapper times out before the engine replies, also raise '
+              'open_bridge_timeout_ms (or DECENT_BENCH_OPEN_TIMEOUT_MS).';
     return 'DecentDB timed out waiting to acquire its process writer lock '
         'while opening the database. $coordNote';
   }
@@ -202,8 +203,7 @@ class DecentDbMigrationService {
     }
     if (p.equals(normalizedSource, normalizedDestination)) {
       throw const DecentDbMigrationFailure(
-        message:
-            'Migration writes to a new DecentDB file. Choose a destination different from the source file.',
+        message: 'Migration writes to a new DecentDB file. Choose a destination different from the source file.',
       );
     }
 
@@ -246,8 +246,7 @@ class DecentDbMigrationService {
     }
     if (!await destinationFile.exists()) {
       throw DecentDbMigrationFailure(
-        message:
-            'DecentDB migration completed but did not create the expected destination file.',
+        message: 'DecentDB migration completed but did not create the expected destination file.',
         exitCode: result.exitCode,
         stdoutText: stdoutText,
         stderrText: stderrText,
@@ -272,9 +271,7 @@ class DecentDbMigrationService {
     '.sync-journal',
   ];
 
-  static const List<String> _rebuildableSidecarSuffixes = <String>[
-    '.coord',
-  ];
+  static const List<String> _rebuildableSidecarSuffixes = <String>['.coord'];
 
   static String backupPathFor(String sourcePath) {
     final normalized = p.normalize(sourcePath.trim());
@@ -297,14 +294,14 @@ class DecentDbMigrationService {
     final extension = p.extension(sourcePath).isEmpty
         ? '.ddb'
         : p.extension(sourcePath);
-    final stamp =
-        '${DateTime.now().millisecondsSinceEpoch}_${_randomToken()}';
+    final stamp = '${DateTime.now().millisecondsSinceEpoch}_${_randomToken()}';
     return p.join(directory, '$baseName.migrate.$stamp$extension');
   }
 
   static String _randomToken() {
     final rng = Random();
-    final value = rng.nextInt(0xFFFFFFFF) ^ DateTime.now().microsecondsSinceEpoch;
+    final value =
+        rng.nextInt(0xFFFFFFFF) ^ DateTime.now().microsecondsSinceEpoch;
     final hex = value.toRadixString(16);
     if (hex.length >= 10) {
       return hex.substring(0, 10);
@@ -340,7 +337,9 @@ class DecentDbMigrationService {
       );
     }
     final originalSidecarPaths = <String>[];
-    for (final candidate in candidateCarryForwardSidecarPaths(normalizedSource)) {
+    for (final candidate in candidateCarryForwardSidecarPaths(
+      normalizedSource,
+    )) {
       if (await File(candidate).exists()) {
         originalSidecarPaths.add(candidate);
       }
@@ -495,8 +494,8 @@ class DecentDbMigrationService {
     final reversed = sidecarBackupPaths.reversed.toList();
     for (var i = 0; i < reversed.length; i++) {
       final backupForSidecar = reversed[i];
-      final originalSidecarPath = originalSidecarPaths[
-          originalSidecarPaths.length - 1 - i];
+      final originalSidecarPath =
+          originalSidecarPaths[originalSidecarPaths.length - 1 - i];
       if (!await File(originalSidecarPath).exists() &&
           await File(backupForSidecar).exists()) {
         try {
@@ -530,8 +529,7 @@ class DecentDbMigrationService {
       }
 
       throw DecentDbMigrationFailure(
-        message:
-            'Unable to resolve the official decentdb-migrate tool. Install it from the DecentDB release bundle, place it on PATH, or set DECENTDB_MIGRATE_PATH.',
+        message: 'Unable to resolve the official decentdb-migrate tool. Install it from the DecentDB release bundle, place it on PATH, or set DECENTDB_MIGRATE_PATH.',
         stderrText: error.toString(),
       );
     }

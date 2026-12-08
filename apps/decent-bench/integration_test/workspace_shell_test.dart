@@ -83,152 +83,134 @@ void main() {
   });
 
   group('Workspace operations', () {
-    testWidgets(
-      'opens a workspace and runs a query inside the shell',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final dbPath = p.join(tempDir.path, 'workspace.ddb');
+    testWidgets('opens a workspace and runs a query inside the shell', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final dbPath = p.join(tempDir.path, 'workspace.ddb');
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await controller.openDatabase(dbPath, createIfMissing: true);
-        controller.updateActiveSql('SELECT id, title FROM tasks ORDER BY id');
+      await controller.initialize();
+      await controller.openDatabase(dbPath, createIfMissing: true);
+      controller.updateActiveSql('SELECT id, title FROM tasks ORDER BY id');
 
-        await _pumpShell(tester, controller);
+      await _pumpShell(tester, controller);
 
-        expect(find.text('tasks'), findsWidgets);
+      expect(find.text('tasks'), findsWidgets);
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Run'));
-        await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Run'));
+      await tester.pumpAndSettle();
 
-        expect(find.text('Ship phase 1'), findsOneWidget);
-        expect(find.textContaining('Workspace: workspace.ddb'), findsOneWidget);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.text('Ship phase 1'), findsOneWidget);
+      expect(find.textContaining('Workspace: workspace.ddb'), findsOneWidget);
+    }, timeout: _integrationTestTimeout);
 
-    testWidgets(
-      'creates and switches between multiple editor tabs',
-      (tester) async {
-        final controller = _createController(
-          gateway: _QualityIntegrationGateway(),
-        );
+    testWidgets('creates and switches between multiple editor tabs', (
+      tester,
+    ) async {
+      final controller = _createController(
+        gateway: _QualityIntegrationGateway(),
+      );
 
-        await controller.initialize();
-        controller.createTab(sql: 'SELECT 1');
-        controller.createTab(sql: 'SELECT 2');
+      await controller.initialize();
+      controller.createTab(sql: 'SELECT 1');
+      controller.createTab(sql: 'SELECT 2');
 
-        await _pumpShell(tester, controller);
+      await _pumpShell(tester, controller);
 
-        expect(find.textContaining('Query'), findsAtLeastNWidgets(3));
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.textContaining('Query'), findsAtLeastNWidgets(3));
+    }, timeout: _integrationTestTimeout);
 
-    testWidgets(
-      'opens preferences dialog from Options menu',
-      (tester) async {
-        final controller = _createController();
+    testWidgets('opens preferences dialog from Options menu', (tester) async {
+      final controller = _createController();
 
-        await controller.initialize();
-        await _pumpShell(tester, controller);
+      await controller.initialize();
+      await _pumpShell(tester, controller);
 
-        expect(find.text('Tools'), findsOneWidget);
+      expect(find.text('Tools'), findsOneWidget);
 
-        await tester.tap(find.text('Tools'));
-        await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Tools'));
+      await tester.pump(const Duration(milliseconds: 200));
 
-        expect(
-          find.widgetWithText(MenuItemButton, 'Options / Preferences'),
-          findsOneWidget,
-        );
+      expect(
+        find.widgetWithText(MenuItemButton, 'Options / Preferences'),
+        findsOneWidget,
+      );
 
-        await tester.tap(
-          find.widgetWithText(MenuItemButton, 'Options / Preferences'),
-        );
-        await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(MenuItemButton, 'Options / Preferences'),
+      );
+      await tester.pumpAndSettle();
 
-        expect(find.text('Options / Preferences'), findsOneWidget);
-        expect(find.textContaining('Theme'), findsWidgets);
-        expect(find.textContaining('Editor'), findsWidgets);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.text('Options / Preferences'), findsOneWidget);
+      expect(find.textContaining('Theme'), findsWidgets);
+      expect(find.textContaining('Editor'), findsWidgets);
+    }, timeout: _integrationTestTimeout);
 
-    testWidgets(
-      'shows quality dashboard results for an open workspace',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final dbPath = p.join(tempDir.path, 'workspace.ddb');
+    testWidgets('shows quality dashboard results for an open workspace', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final dbPath = p.join(tempDir.path, 'workspace.ddb');
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await controller.openDatabase(dbPath, createIfMissing: true);
+      await controller.initialize();
+      await controller.openDatabase(dbPath, createIfMissing: true);
 
-        await _pumpShell(tester, controller);
+      await _pumpShell(tester, controller);
 
-        await tester.tap(find.text('Quality').first);
-        await tester.pumpAndSettle();
+      await tester.tap(find.text('Quality').first);
+      await tester.pumpAndSettle();
 
-        expect(find.text('No run'), findsOneWidget);
-        expect(find.textContaining('Run a quality profile'), findsOneWidget);
+      expect(find.text('No run'), findsOneWidget);
+      expect(find.textContaining('Run a quality profile'), findsOneWidget);
 
-        await controller.dataQuality.startRun();
-        await tester.pump();
+      await controller.dataQuality.startRun();
+      await tester.pump();
 
-        expect(controller.dataQuality.currentRun?.status.name, 'completed');
-        expect(find.text('Tables'), findsWidgets);
-        expect(find.text('Rows'), findsWidgets);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(controller.dataQuality.currentRun?.status.name, 'completed');
+      expect(find.text('Tables'), findsWidgets);
+      expect(find.text('Rows'), findsWidgets);
+    }, timeout: _integrationTestTimeout);
   });
 
   group('Import wizard launch', () {
-    testWidgets(
-      'launches the generic CSV import wizard from startup options',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final csvPath = p.join(tempDir.path, 'customers.csv');
-        await File(csvPath).writeAsString('id,name\n1,Ada\n2,Lin\n');
+    testWidgets('launches the generic CSV import wizard from startup options', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final csvPath = p.join(tempDir.path, 'customers.csv');
+      await File(csvPath).writeAsString('id,name\n1,Ada\n2,Lin\n');
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await _pumpShell(
-          tester,
-          controller,
-          startupLaunchOptions: StartupLaunchOptions(importSourcePath: csvPath),
-        );
+      await controller.initialize();
+      await _pumpShell(
+        tester,
+        controller,
+        startupLaunchOptions: StartupLaunchOptions(importSourcePath: csvPath),
+      );
 
-        expect(find.text('CSV Import Wizard'), findsOneWidget);
-        expect(find.textContaining('Tables: 1'), findsOneWidget);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.text('CSV Import Wizard'), findsOneWidget);
+      expect(find.textContaining('Tables: 1'), findsOneWidget);
+    }, timeout: _integrationTestTimeout);
 
     testWidgets(
       'launches archive chooser for ZIP imports from startup options',
@@ -242,9 +224,8 @@ void main() {
           ..addFile(
             ArchiveFile('customers.csv', 14, 'id,name\n1,Ada\n'.codeUnits),
           );
-        await File(
-          zipPath,
-        ).writeAsBytes(ZipEncoder().encode(archive)!, flush: true);
+        await File(zipPath)
+            .writeAsBytes(ZipEncoder().encode(archive), flush: true);
 
         addTearDown(() async {
           if (await tempDir.exists()) {
@@ -265,103 +246,87 @@ void main() {
       timeout: _integrationTestTimeout,
     );
 
-    testWidgets(
-      'launches JSON import wizard from startup options',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final jsonPath = p.join(tempDir.path, 'data.json');
-        await File(
-          jsonPath,
-        ).writeAsString('[{"id": 1, "name": "Ada"}, {"id": 2, "name": "Lin"}]');
+    testWidgets('launches JSON import wizard from startup options', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final jsonPath = p.join(tempDir.path, 'data.json');
+      await File(
+        jsonPath,
+      ).writeAsString('[{"id": 1, "name": "Ada"}, {"id": 2, "name": "Lin"}]');
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await _pumpShell(
-          tester,
-          controller,
-          startupLaunchOptions: StartupLaunchOptions(
-            importSourcePath: jsonPath,
-          ),
-        );
+      await controller.initialize();
+      await _pumpShell(
+        tester,
+        controller,
+        startupLaunchOptions: StartupLaunchOptions(importSourcePath: jsonPath),
+      );
 
-        expect(find.textContaining('Import Wizard'), findsOneWidget);
-        expect(find.textContaining('Tables: 1'), findsOneWidget);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.textContaining('Import Wizard'), findsOneWidget);
+      expect(find.textContaining('Tables: 1'), findsOneWidget);
+    }, timeout: _integrationTestTimeout);
 
-    testWidgets(
-      'launches XML import wizard from startup options',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final xmlPath = p.join(tempDir.path, 'catalog.xml');
-        await File(xmlPath).writeAsString(
-          '<?xml version="1.0"?>'
-          '<catalog><item><id>1</id><name>Widget</name></item>'
-          '<item><id>2</id><name>Gadget</name></item></catalog>',
-        );
+    testWidgets('launches XML import wizard from startup options', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final xmlPath = p.join(tempDir.path, 'catalog.xml');
+      await File(xmlPath).writeAsString(
+        '<?xml version="1.0"?>'
+        '<catalog><item><id>1</id><name>Widget</name></item>'
+        '<item><id>2</id><name>Gadget</name></item></catalog>',
+      );
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await _pumpShell(
-          tester,
-          controller,
-          startupLaunchOptions: StartupLaunchOptions(importSourcePath: xmlPath),
-        );
+      await controller.initialize();
+      await _pumpShell(
+        tester,
+        controller,
+        startupLaunchOptions: StartupLaunchOptions(importSourcePath: xmlPath),
+      );
 
-        expect(find.textContaining('Import Wizard'), findsOneWidget);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.textContaining('Import Wizard'), findsOneWidget);
+    }, timeout: _integrationTestTimeout);
 
-    testWidgets(
-      'launches HTML table import wizard from startup options',
-      (tester) async {
-        final controller = _createController();
-        final tempDir = await Directory.systemTemp.createTemp(
-          'decent-bench-it-',
-        );
-        final htmlPath = p.join(tempDir.path, 'report.html');
-        await File(htmlPath).writeAsString(
-          '<html><body><table><tr><th>Name</th><th>Age</th></tr>'
-          '<tr><td>Alice</td><td>30</td></tr></table></body></html>',
-        );
+    testWidgets('launches HTML table import wizard from startup options', (
+      tester,
+    ) async {
+      final controller = _createController();
+      final tempDir = await Directory.systemTemp.createTemp('decent-bench-it-');
+      final htmlPath = p.join(tempDir.path, 'report.html');
+      await File(htmlPath).writeAsString(
+        '<html><body><table><tr><th>Name</th><th>Age</th></tr>'
+        '<tr><td>Alice</td><td>30</td></tr></table></body></html>',
+      );
 
-        addTearDown(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        });
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
 
-        await controller.initialize();
-        await _pumpShell(
-          tester,
-          controller,
-          startupLaunchOptions: StartupLaunchOptions(
-            importSourcePath: htmlPath,
-          ),
-        );
+      await controller.initialize();
+      await _pumpShell(
+        tester,
+        controller,
+        startupLaunchOptions: StartupLaunchOptions(importSourcePath: htmlPath),
+      );
 
-        expect(find.textContaining('Import Wizard'), findsOneWidget);
-      },
-      timeout: _integrationTestTimeout,
-    );
+      expect(find.textContaining('Import Wizard'), findsOneWidget);
+    }, timeout: _integrationTestTimeout);
   });
 }
 

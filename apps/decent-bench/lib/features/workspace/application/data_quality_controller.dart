@@ -12,12 +12,10 @@ import '../infrastructure/data_quality_runner.dart';
 
 class DataQualityController extends ChangeNotifier {
   DataQualityController({
-    required DataQualityRunner runner,
-    required DataQualityRepository repository,
+    required this._runner,
+    required this._repository,
     DataQualityReportWriter? reportWriter,
-  }) : _runner = runner,
-       _repository = repository,
-       _reportWriter = reportWriter ?? const DataQualityReportWriter();
+  }) : _reportWriter = reportWriter ?? const DataQualityReportWriter();
 
   final DataQualityRunner _runner;
   final DataQualityRepository _repository;

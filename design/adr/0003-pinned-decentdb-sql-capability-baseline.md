@@ -1,6 +1,6 @@
 ## Pinned DecentDB SQL Capability Baseline
 **Date:** 2026-03-09
-**Last updated:** 2026-08-04
+**Last updated:** 2026-12-08
 **Status:** Accepted
 
 ### Decision
@@ -8,8 +8,9 @@
 Decent Bench treats the official SQL reference for the pinned DecentDB
 compatibility line as the normative SQL capability contract.
 
-Current project compatibility line: **DecentDB v2.17.0** (upgraded from
-v2.14.0 in 2026-08; see ADR-0060 for the migration contract).
+Current project compatibility line: **DecentDB v2.18.0** (upgraded from
+v2.17.0 in 2026-12; see ADR-0067 for the dependency-refresh contract and
+ADR-0060 for the v2.17.0 format-14 migration).
 
 The app may phase dedicated UI affordances and schema-browser coverage over
 time, but it should not intentionally narrow the SQL surface below what the

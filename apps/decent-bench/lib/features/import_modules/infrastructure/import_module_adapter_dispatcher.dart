@@ -9,12 +9,10 @@ import 'import_module_adapter_registry.dart';
 class ImportModuleAdapterDispatcher {
   ImportModuleAdapterDispatcher({
     ImportFormatRegistry? formatRegistry,
-    ImportModuleAdapterRegistry adapterRegistry =
-        ImportModuleAdapterRegistry.builtin,
+    this._adapterRegistry = ImportModuleAdapterRegistry.builtin,
     ImportPreviewService? previewService,
     ImportExecutionService? executionService,
   }) : _formatRegistry = formatRegistry ?? ImportFormatRegistry.instance,
-       _adapterRegistry = adapterRegistry,
        _previewService = previewService ?? ImportPreviewService(),
        _executionService = executionService ?? ImportExecutionService();
 

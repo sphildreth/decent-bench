@@ -4,7 +4,7 @@ publish_to: none
 version: 3.0.0+1
 
 environment:
-  sdk: ^3.10.0
+  sdk: ^3.14.0
 
 dependencies:
   flutter:
@@ -13,19 +13,23 @@ dependencies:
     git:
       url: https://github.com/sphildreth/decentdb.git
       path: bindings/dart/dart
-      ref: v2.17.0
-  path: ^1.9.0
-  sqlite3: ^3.5.1
-  excel: ^4.0.6
-  desktop_drop: ^0.7.0
+      ref: v2.18.0
+  path: ^1.9.1
+  sqlite3: ^3.9.3
+  excel_community: ^2.6.2
+  # 0.9.x requires cross_file ^0.4.0, but file_selector 1.1.0 (the latest
+  # Flutter-team release) still resolves file_selector_platform_interface
+  # 2.7.0, which pins cross_file ^0.3.0. Raise this once file_selector ships
+  # cross_file 0.4 support. See ADR-0067.
+  desktop_drop: ^0.8.4
   file_selector: ^1.1.0
-  archive: ^3.6.1
-  html: ^0.15.6
-  xml: ^6.6.1
-  image: ^4.3.0
+  archive: ^4.7.1
+  html: ^0.15.7
+  xml: ^7.2.0
+  image: ^4.13.1
   flutter_markdown_plus: ^1.0.12
-  crypto: ^3.0.6
-  meta: ^1.16.0
+  crypto: ^3.0.8
+  meta: ^1.19.0
 
 dev_dependencies:
   flutter_test:

@@ -4,7 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:decentdb/decentdb.dart';
-import 'package:excel/excel.dart' as xls;
+import 'package:excel_community/excel_community.dart' as xls;
 import 'package:path/path.dart' as p;
 
 import '../domain/excel_import_models.dart';
@@ -532,12 +532,13 @@ Future<int> _copySheetData({
     final targetTypes = <String>[
       for (final column in sheet.columns) column.targetType,
     ];
-    final useTypedBatch = canUseTypedBatchForTargets(
-      targetTypes,
-      containsNulls: <bool>[
-        for (final column in sheet.columns) column.containsNulls,
-      ],
-    ) &&
+    final useTypedBatch =
+        canUseTypedBatchForTargets(
+          targetTypes,
+          containsNulls: <bool>[
+            for (final column in sheet.columns) column.containsNulls,
+          ],
+        ) &&
         sheet.rowCount > 1 &&
         sheet.columns.length <= 64;
     final typedBatch = useTypedBatch ? <List<Object?>>[] : null;
@@ -1492,16 +1493,20 @@ class _ExcelSummaryViewBuilder {
     if (node case _ExcelBooleanNode(:final value)) {
       return value;
     }
-    if (node case _ExcelFunctionNode(
-      normalizedName: 'TRUE',
-      arguments: final arguments,
-    ) when arguments.isEmpty) {
+    if (node
+        case _ExcelFunctionNode(
+          normalizedName: 'TRUE',
+          arguments: final arguments,
+        )
+        when arguments.isEmpty) {
       return true;
     }
-    if (node case _ExcelFunctionNode(
-      normalizedName: 'FALSE',
-      arguments: final arguments,
-    ) when arguments.isEmpty) {
+    if (node
+        case _ExcelFunctionNode(
+          normalizedName: 'FALSE',
+          arguments: final arguments,
+        )
+        when arguments.isEmpty) {
       return false;
     }
     throw _FormulaTranslationError(
@@ -2496,8 +2501,8 @@ class _LoadedWorkbook {
   const _LoadedWorkbook({
     required this.workbook,
     required this.warnings,
-    required void Function() dispose,
-  }) : _dispose = dispose;
+    required this._dispose,
+  });
 
   final xls.Excel workbook;
   final List<String> warnings;

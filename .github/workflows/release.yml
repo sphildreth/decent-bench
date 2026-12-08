@@ -23,7 +23,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          flutter-version: '3.41.9'
+          flutter-version: '3.50.2'
           cache: true
 
       - name: Verify version consistency
@@ -88,7 +88,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          flutter-version: '3.41.9'
+          flutter-version: '3.50.2'
           cache: true
 
       - name: Resolve release platform metadata

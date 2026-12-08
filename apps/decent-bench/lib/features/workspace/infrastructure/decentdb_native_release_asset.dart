@@ -292,16 +292,7 @@ class DecentDbNativeReleaseAsset {
       if (!file.isFile || p.basename(file.name) != fileName) {
         continue;
       }
-      final content = file.content;
-      if (content is Uint8List) {
-        return content;
-      }
-      if (content is List<int>) {
-        return Uint8List.fromList(content);
-      }
-      throw StateError(
-        'Unexpected archive content type for ${file.name}: ${content.runtimeType}',
-      );
+      return file.content;
     }
 
     throw StateError(

@@ -106,7 +106,7 @@ Future<void> _writeStaticWorkbookParts(
 
 Future<void> _zipWorkbook(Directory root, String path) async {
   final encoder = ZipFileEncoder();
-  encoder.create(path, level: Deflate.BEST_SPEED);
+  encoder.create(path, level: DeflateLevel.bestSpeed);
   try {
     for (final relativePath in const <String>[
       '[Content_Types].xml',
@@ -164,9 +164,10 @@ String _columnName(int oneBasedIndex) {
 }
 
 String _xmlText(String value) {
-  return _sanitizeXml(
-    value,
-  ).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  return _sanitizeXml(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
 }
 
 String _xmlAttribute(String value) {

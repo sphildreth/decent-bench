@@ -123,7 +123,7 @@ List<int> _minimalXlsx() {
         '<worksheet/>'.codeUnits,
       ),
     );
-  return ZipEncoder().encode(archive)!;
+  return ZipEncoder().encode(archive);
 }
 
 List<int> _xlsxWithPrefixedNamespaces() {
@@ -154,5 +154,5 @@ List<int> _xlsxWithPrefixedNamespaces() {
         sheetContent.codeUnits,
       ),
     );
-  return ZipEncoder().encode(archive)!;
+  return ZipEncoder().encode(archive);
 }

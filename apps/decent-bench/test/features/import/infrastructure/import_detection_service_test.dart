@@ -39,7 +39,7 @@ void main() {
       ..addFile(ArchiveFile('customers.csv', 14, 'id,name\n1,Ada\n'.codeUnits))
       ..addFile(ArchiveFile('snapshot.json', 11, '[{"id":1}]'.codeUnits))
       ..addFile(ArchiveFile('notes.bin', 3, <int>[1, 2, 3]));
-    final zipBytes = ZipEncoder().encode(archive)!;
+    final zipBytes = ZipEncoder().encode(archive);
     final file = File(p.join(tempDir.path, 'bundle.zip'))
       ..writeAsBytesSync(zipBytes, flush: true);
 
@@ -54,7 +54,7 @@ void main() {
   });
 
   test('detects GZip wrapper candidate from inner filename', () async {
-    final bytes = GZipEncoder().encode('id,name\n1,Ada\n'.codeUnits)!;
+    final bytes = GZipEncoder().encode('id,name\n1,Ada\n'.codeUnits);
     final file = File(p.join(tempDir.path, 'customers.csv.gz'))
       ..writeAsBytesSync(bytes, flush: true);
 

@@ -28,14 +28,20 @@ void main() {
       final result = await service.detect('/tmp/test.tar.bz2');
 
       expect(result.format.key, ImportFormatKey.bzip2Archive);
-      expect(result.format.implementationKind, ImportImplementationKind.wrapper);
+      expect(
+        result.format.implementationKind,
+        ImportImplementationKind.wrapper,
+      );
     });
 
     test('detects .gz extension as gzipArchive wrapper', () async {
       final result = await service.detect('/tmp/test.tar.gz');
 
       expect(result.format.key, ImportFormatKey.gzipArchive);
-      expect(result.format.implementationKind, ImportImplementationKind.wrapper);
+      expect(
+        result.format.implementationKind,
+        ImportImplementationKind.wrapper,
+      );
     });
 
     test('lists candidates from a .tar.bz2 archive', () async {
@@ -137,7 +143,10 @@ void main() {
 
       expect(result.format.key, ImportFormatKey.bzip2Archive);
       expect(result.archiveCandidates, hasLength(1));
-      expect(result.archiveCandidates.first.innerFormatKey, ImportFormatKey.csv);
+      expect(
+        result.archiveCandidates.first.innerFormatKey,
+        ImportFormatKey.csv,
+      );
     });
 
     test('malformed archive reports a warning without throwing', () async {
@@ -169,35 +178,32 @@ void main() {
       }
     });
 
-    test(
-      'option-like member names are never offered as candidates '
-      '(argument-injection regression)',
-      () async {
-        final marker = p.join(tempDir.path, 'PWNED');
-        final archivePath = _writeTarGzArchive(tempDir, <String, String>{
-          '--to-command=touch $marker': 'payload',
-          'safe.csv': 'id,name\n1,Alice\n',
-        });
+    test('option-like member names are never offered as candidates '
+        '(argument-injection regression)', () async {
+      final marker = p.join(tempDir.path, 'PWNED');
+      final archivePath = _writeTarGzArchive(tempDir, <String, String>{
+        '--to-command=touch $marker': 'payload',
+        'safe.csv': 'id,name\n1,Alice\n',
+      });
 
-        final result = await service.detect(archivePath);
+      final result = await service.detect(archivePath);
 
-        expect(
-          result.archiveCandidates.map((c) => c.entryPath),
-          contains('safe.csv'),
-        );
-        expect(
-          result.archiveCandidates.any(
-            (c) => c.entryPath.startsWith('--to-command'),
-          ),
-          isFalse,
-        );
-        expect(
-          result.warnings.any((w) => w.contains('unsafe archive entry')),
-          isTrue,
-        );
-        expect(File(marker).existsSync(), isFalse);
-      },
-    );
+      expect(
+        result.archiveCandidates.map((c) => c.entryPath),
+        contains('safe.csv'),
+      );
+      expect(
+        result.archiveCandidates.any(
+          (c) => c.entryPath.startsWith('--to-command'),
+        ),
+        isFalse,
+      );
+      expect(
+        result.warnings.any((w) => w.contains('unsafe archive entry')),
+        isTrue,
+      );
+      expect(File(marker).existsSync(), isFalse);
+    });
 
     test('option-like member names are refused during extraction', () async {
       final marker = p.join(tempDir.path, 'PWNED');
@@ -231,10 +237,7 @@ void main() {
 
       final result = await service.detect(archivePath);
       expect(result.archiveCandidates, isEmpty);
-      expect(
-        result.warnings.any((w) => w.contains('tar link entry')),
-        isTrue,
-      );
+      expect(result.warnings.any((w) => w.contains('tar link entry')), isTrue);
 
       await expectLater(
         service.extractArchiveCandidate(
@@ -300,7 +303,7 @@ Archive _archiveWithFiles(Map<String, String> files) {
 
 String _writeTarGzArchive(Directory tempDir, Map<String, String> files) {
   final (_, tarBytes) = _encodeTar(files);
-  final gz = Uint8List.fromList(GZipEncoder().encode(tarBytes)!);
+  final gz = Uint8List.fromList(GZipEncoder().encode(tarBytes));
   final path = _uniquePath(tempDir, 'archive.tar.gz');
   File(path).writeAsBytesSync(gz);
   return path;
@@ -320,12 +323,10 @@ String _writeSymlinkTarGzArchive(
   required String target,
 }) {
   final archive = Archive();
-  final link = ArchiveFile(linkName, 0, Uint8List(0));
-  link.isSymbolicLink = true;
-  link.nameOfLinkedFile = target;
+  final link = ArchiveFile(linkName, 0, Uint8List(0))..symbolicLink = target;
   archive.addFile(link);
   final tarBytes = Uint8List.fromList(TarEncoder().encode(archive));
-  final gz = Uint8List.fromList(GZipEncoder().encode(tarBytes)!);
+  final gz = Uint8List.fromList(GZipEncoder().encode(tarBytes));
   final path = _uniquePath(tempDir, 'symlink.tar.gz');
   File(path).writeAsBytesSync(gz);
   return path;

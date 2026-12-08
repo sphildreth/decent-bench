@@ -450,7 +450,7 @@ void main() {
     final archive = Archive()
       ..addFile(ArchiveFile('content.xml', contentXml.length, contentXml));
     final file = File(p.join(tempDir.path, 'workbook.ods'))
-      ..writeAsBytesSync(ZipEncoder().encode(archive)!, flush: true);
+      ..writeAsBytesSync(ZipEncoder().encode(archive), flush: true);
 
     final inspection = await service.inspect(
       sourcePath: file.path,

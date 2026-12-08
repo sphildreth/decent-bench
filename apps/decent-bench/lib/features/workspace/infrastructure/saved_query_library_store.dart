@@ -19,8 +19,7 @@ abstract class SavedQueryLibraryStore {
 }
 
 class FileSavedQueryLibraryStore implements SavedQueryLibraryStore {
-  FileSavedQueryLibraryStore({Directory? rootOverride})
-    : _rootOverride = rootOverride;
+  FileSavedQueryLibraryStore({this._rootOverride});
 
   final Directory? _rootOverride;
 

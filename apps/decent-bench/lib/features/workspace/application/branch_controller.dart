@@ -6,16 +6,12 @@ import '../infrastructure/decentdb_bridge.dart';
 
 class BranchController extends ChangeNotifier {
   BranchController({
-    required BranchWorkflowGateway gateway,
+    required this._gateway,
     AppLogger? logger,
-    VoidCallback? onSchemaRefreshNeeded,
-    void Function(String message)? onStatusMessage,
-    void Function(String error)? onError,
-  }) : _gateway = gateway,
-       _logger = logger ?? const NoOpAppLogger(),
-       _onSchemaRefreshNeeded = onSchemaRefreshNeeded,
-       _onStatusMessage = onStatusMessage,
-       _onError = onError;
+    this._onSchemaRefreshNeeded,
+    this._onStatusMessage,
+    this._onError,
+  }) : _logger = logger ?? const NoOpAppLogger();
 
   final BranchWorkflowGateway _gateway;
   final AppLogger _logger;

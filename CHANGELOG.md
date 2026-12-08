@@ -48,17 +48,42 @@ This file records notable project changes. It follows the
 - Shell preference hydration no longer notifies listeners from inside the
   build callback.
 
+- CI `desktop-package-verify` jobs now pin Flutter `3.50.2` instead of
+  resolving `channel: stable`, so their `flutter pub get --enforce-lockfile`
+  uses the same SDK-pinned transitives as the committed lockfile.
+- Codecov upload is skipped when no `CODECOV_TOKEN` secret is configured
+  instead of failing the whole workflow with a tokenless-upload error.
+- `_promptBranchWorkflowValue` awaits its dialog so the text controller is not
+  disposed while the dialog is still open.
+
 ### Changed
 
 - Releases are gated on `flutter analyze` and `flutter test`, including a
   version-consistency check between the tag, `pubspec.yaml`, and
-  `kDecentBenchVersion`. CI pins Flutter `3.41.9` and resolves with
-  `--enforce-lockfile`; native-engine tests fail instead of skipping when
+  `kDecentBenchVersion`. CI pins Flutter `3.50.2` in every job and resolves
+  with `--enforce-lockfile`; native-engine tests fail instead of skipping when
   `REQUIRE_NATIVE=1`.
 - Bundled themes accept Decent Bench `3.x.x`.
+- **Dependency refresh.** Flutter `3.50.2` / Dart `3.14.2` (with
+  `environment.sdk: ^3.14.0`), DecentDB `v2.18.0`, `archive` 4.7.1,
+  `xml` 7.2.0, `image` 4.13.1, `sqlite3` 3.9.3, `meta` 1.19.0, `crypto` 3.0.8,
+  `html` 0.15.7, and `path` 1.9.1. `desktop_drop` moves to 0.8.4, the newest
+  release compatible with `file_selector` 1.1.0's `cross_file ^0.3.0` pin. See
+  ADR-0067.
+- Replaced the abandoned `excel` 4.0.6 package with the maintained MIT
+  `excel_community` 2.6.2 fork. Upstream `excel` pinned `archive ^3.6.1`,
+  `xml <7.0.0`, and `equatable ^2.0.0`, which blocked current `archive`,
+  `xml`, `image`, and `equatable` releases.
+- Migrated the archive call sites to `archive` 4 (`ArchiveFile.symbolicLink`
+  and `isHardLink`, `Uint8List` entry content, `DeflateLevel.bestSpeed`).
+- `flutter analyze` suppresses the Flutter 3.50 `package:flutter/material.dart`
+  deprecation until the `material_ui` migration lands (ADR-0067).
 
 ### Documentation
 
+- Added ADR-0067 (dependency refresh: Flutter 3.50, DecentDB v2.18,
+  `excel_community` fork) and refreshed ADR-0003/ADR-0025, the READMEs, and
+  `THIRD_PARTY_NOTICES.md` for the new dependency versions.
 - Corrected release notes and SPEC: Parquet export and results-grid column
   reordering are explicitly not implemented.
 - ADR-0037 is superseded by ADR-0060 (in-place upgrade); ADR-0018 is superseded

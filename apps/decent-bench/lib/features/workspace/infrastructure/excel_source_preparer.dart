@@ -20,8 +20,7 @@ PreparedExcelWorkbookSource prepareExcelWorkbookSource(String rawSourcePath) {
 
   return _prepareConvertedWorkbookSource(
     sourcePath,
-    warning:
-        'Legacy `.xls` workbook was converted to temporary `.xlsx` before import.',
+    warning: 'Legacy `.xls` workbook was converted to temporary `.xlsx` before import.',
   );
 }
 
@@ -31,15 +30,13 @@ PreparedExcelWorkbookSource normalizeExcelWorkbookSource(String rawSourcePath) {
   if (extension == '.xlsx') {
     return _prepareNormalizedXlsxSource(
       sourcePath,
-      warning:
-          'Workbook was normalized through temporary `.xlsx` rewrite because the direct parser rejected the original file.',
+      warning: 'Workbook was normalized through temporary `.xlsx` rewrite because the direct parser rejected the original file.',
     );
   }
 
   return _prepareConvertedWorkbookSource(
     sourcePath,
-    warning:
-        'Workbook was normalized through temporary `.xlsx` conversion because the direct parser rejected the original file.',
+    warning: 'Workbook was normalized through temporary `.xlsx` conversion because the direct parser rejected the original file.',
   );
 }
 
@@ -76,8 +73,8 @@ class PreparedExcelWorkbookSource {
   const PreparedExcelWorkbookSource({
     required this.resolvedPath,
     required this.warnings,
-    required void Function() dispose,
-  }) : _dispose = dispose;
+    required this._dispose,
+  });
 
   final String resolvedPath;
   final List<String> warnings;
@@ -196,7 +193,7 @@ String _rewriteXlsxForExcelPackage(String sourcePath, String outputDirectory) {
   }
 
   final encoded = ZipEncoder().encode(normalizedArchive);
-  if (encoded == null || encoded.isEmpty) {
+  if (encoded.isEmpty) {
     throw BridgeFailure('Failed to normalize workbook archive: $sourcePath');
   }
 
@@ -208,14 +205,7 @@ String _rewriteXlsxForExcelPackage(String sourcePath, String outputDirectory) {
 }
 
 Uint8List _normalizeXlsxArchiveEntry(ArchiveFile entry) {
-  final content = entry.content;
-  final bytes = switch (content) {
-    final Uint8List value => value,
-    final List<int> value => Uint8List.fromList(value),
-    _ => throw BridgeFailure(
-      'Unsupported workbook archive entry type for `${entry.name}`.',
-    ),
-  };
+  final bytes = entry.content;
 
   if (!_shouldNormalizeXlsxArchiveEntry(entry.name, bytes)) {
     return bytes;
@@ -291,9 +281,7 @@ final RegExp _xmlElementPrefixPattern = RegExp(
   r'<(/?)([A-Za-z_][\w.-]*):([A-Za-z_][\w.-]*)',
 );
 
-final RegExp _relationshipTargetPattern = RegExp(
-  r"""(Target=)(["'])/xl/""",
-);
+final RegExp _relationshipTargetPattern = RegExp(r"""(Target=)(["'])/xl/""");
 
 final RegExp _emptyInlineStringCellPattern = RegExp(
   r'<c([^>]*\bt="inlineStr"[^>]*)>\s*</c>',
