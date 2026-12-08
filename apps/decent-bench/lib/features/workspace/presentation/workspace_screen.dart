@@ -24,6 +24,7 @@ import '../../import_modules/domain/import_module_manifest.dart';
 import '../../import/presentation/batch_import_dialog.dart';
 import '../../import/presentation/generic_import_dialog.dart';
 import '../../import/presentation/import_archive_chooser_dialog.dart';
+import '../../import/infrastructure/import_format_registry.dart';
 import '../application/branch_controller.dart';
 import '../application/menu_command_registry.dart';
 import '../application/workspace_controller.dart';
@@ -36,6 +37,11 @@ import '../domain/database_statistics.dart';
 import '../domain/saved_query_models.dart';
 import '../domain/sql_autocomplete.dart';
 import '../domain/database_search.dart';
+import '../domain/provenance_models.dart';
+import '../domain/query_performance_baselines.dart';
+import '../domain/query_workload_analysis.dart';
+import '../domain/results_grid_navigation.dart';
+import '../domain/sql_lint.dart';
 import '../domain/results_grid_tools.dart';
 import '../domain/sql_execution_target.dart';
 import '../domain/sql_editor_selection.dart';
@@ -43,6 +49,8 @@ import '../domain/sql_formatter.dart';
 import '../domain/sql_risk_assessment.dart';
 import '../domain/workspace_file_entry.dart';
 import '../domain/workspace_models.dart';
+import '../domain/workspace_organization.dart';
+import '../domain/workspace_shell_preferences.dart';
 import '../infrastructure/app_lifecycle_service.dart';
 import '../infrastructure/database_search_gateway.dart';
 import '../infrastructure/decentdb_doctor_service.dart';
@@ -61,10 +69,19 @@ import 'ms_sql_bak_import_dialog.dart';
 import 'log_viewer_dialog.dart';
 import 'export_masking_dialog.dart';
 import 'global_search_dialog.dart';
+import 'import_lineage_dialog.dart';
+import 'maintenance_health_dialog.dart';
+import 'onboarding_dialog.dart';
+import 'performance_baseline_dialog.dart';
+import 'profiling_history_dialog.dart';
 import 'preferences_dialog.dart';
 import 'provenance_dialog.dart';
+import 'query_workload_dialog.dart';
 import 'query_workflow_dialog.dart';
+import 'schema_documentation_dialog.dart';
+import 'workspace_organizer_dialog.dart';
 import 'schema_evolution_dialog.dart';
+import 'shortcut_trainer_dialog.dart';
 import 'table_diff_dialog.dart';
 import 'quality/data_quality_dashboard.dart';
 import 'quality/quality_report_export_dialog.dart';
@@ -498,6 +515,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                     onDismissAutocomplete: _dismissAutocomplete,
                                     canRun: controller.canRunActiveTab,
                                     canStop: controller.canCancelActiveTab,
+                                    sqlLintIssues: _sqlLintIssues(activeTab),
                                     onFindChanged: _handleFindChanged,
                                     onFindNext: _findNext,
                                     onFindPrevious: _findPrevious,
@@ -513,6 +531,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                   ),
                                   resultsPane: Focus(
                                     focusNode: _resultsFocusNode,
+                                    onKeyEvent: _handleResultsKeyEvent,
                                     child: ResultsPane(
                                       activeTab: activeTab,
                                       activeResultsTab:
@@ -1412,6 +1431,85 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     });
   }
 
+  KeyEventResult _handleResultsKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (_shellController.preferences.activeResultsTab !=
+        ResultsPaneTab.results) {
+      return KeyEventResult.ignored;
+    }
+    final tab = widget.controller.activeTab;
+    if (tab.resultColumns.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    final state = _resultsStateFor(tab.id);
+    final view = _resultsPageView(tab, state);
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    if (view.rows.isEmpty || columns.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    final selected = state.selectedCell;
+    var displayRow = selected == null
+        ? 0
+        : view.sourceIndexes.indexOf(selected.rowIndex);
+    if (displayRow < 0) {
+      displayRow = 0;
+    }
+    final columnIndex = selected == null
+        ? 0
+        : columns.indexOf(selected.columnName);
+    final normalized = ResultsGridPosition(
+      displayRow: displayRow,
+      columnIndex: columnIndex < 0 ? 0 : columnIndex,
+    );
+    final ResultsGridKeyAction? action;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowUp:
+        action = ResultsGridKeyAction.up;
+      case LogicalKeyboardKey.arrowDown:
+        action = ResultsGridKeyAction.down;
+      case LogicalKeyboardKey.arrowLeft:
+        action = ResultsGridKeyAction.left;
+      case LogicalKeyboardKey.arrowRight:
+        action = ResultsGridKeyAction.right;
+      case LogicalKeyboardKey.home:
+        action = ResultsGridKeyAction.home;
+      case LogicalKeyboardKey.end:
+        action = ResultsGridKeyAction.end;
+      case LogicalKeyboardKey.pageUp:
+        action = ResultsGridKeyAction.pageUp;
+      case LogicalKeyboardKey.pageDown:
+        action = ResultsGridKeyAction.pageDown;
+      default:
+        action = null;
+    }
+    if (action == null) {
+      return KeyEventResult.ignored;
+    }
+    final next = nextResultsGridPosition(
+      current: normalized,
+      action: action,
+      rowCount: view.rows.length,
+      columnCount: columns.length,
+    );
+    final sourceRow = view.sourceIndexes[next.displayRow];
+    setState(() {
+      _resultsStateByTabId[tab.id] = state.copyWith(
+        selectedRows: <int>{sourceRow},
+        selectedCell: ResultsGridCellSelection(
+          rowIndex: sourceRow,
+          columnName: columns[next.columnIndex],
+        ),
+      );
+    });
+    _scrollResultsToDisplayRow(next.displayRow);
+    return KeyEventResult.handled;
+  }
+
   void _selectResultsCell(int rowIndex, String columnName) {
     final tabId = widget.controller.activeTabId;
     final current = _resultsStateFor(tabId);
@@ -2218,6 +2316,304 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             child: const Text('Close'),
           ),
         ],
+      ),
+    );
+  }
+
+  List<SqlLintIssue> _sqlLintIssues(QueryTabState tab) {
+    final schema = widget.controller.schema;
+    return lintSql(
+      tab.sql,
+      context: SqlLintContext(
+        indexedColumns: <String>{
+          for (final index in schema.indexes)
+            for (final column in index.columns)
+              '${index.table}.$column'.toLowerCase(),
+        },
+        knownTables: <String>{for (final object in schema.objects) object.name},
+      ),
+    ).issues;
+  }
+
+  Future<void> _showWorkspaceOrganizerDialog() async {
+    var organization = widget.controller.workspaceOrganization;
+    final tables = <String>[
+      for (final table in widget.controller.schema.tables) table.name,
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => WorkspaceOrganizerDialog(
+          organization: organization,
+          savedQueries: widget.controller.savedQueries,
+          activeSql: widget.controller.activeTab.sql,
+          availableTables: tables,
+          onSaveSession: (name, {required asTemplate}) async {
+            await widget.controller.saveTabSession(
+              name,
+              asTemplate: asTemplate,
+            );
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onRestoreSession: widget.controller.restoreTabSession,
+          onDeleteSession: (id) async {
+            await widget.controller.deleteTabSession(id);
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onSaveBookmark: (name, kind, target, note) async {
+            await widget.controller.saveWorkspaceBookmark(
+              name: name,
+              kind: kind,
+              target: target,
+              note: note,
+            );
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onOpenBookmark: (bookmark) {
+            final sql = bookmark.kind == WorkspaceBookmarkKind.table
+                ? 'SELECT * FROM ${quoteSqlIdentifier(bookmark.target)} '
+                      'LIMIT ${widget.controller.config.defaultPageSize};'
+                : bookmark.target;
+            widget.controller.createTab(sql: sql);
+            unawaited(widget.controller.runActiveTab());
+          },
+          onDeleteBookmark: (id) async {
+            await widget.controller.deleteWorkspaceBookmark(id);
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onSaveCollection: (name, queryIds) async {
+            await widget.controller.saveQueryCollection(
+              name: name,
+              queryIds: queryIds,
+            );
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onDeleteCollection: (id) async {
+            await widget.controller.deleteQueryCollection(id);
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+          onExport: _exportWorkspaceOrganization,
+          onImport: () async {
+            await _importWorkspaceOrganization();
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => organization = widget.controller.workspaceOrganization,
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportWorkspaceOrganization() async {
+    final location = await getSaveLocation(
+      suggestedName: 'decent-bench-workspace.json',
+      acceptedTypeGroups: <XTypeGroup>[
+        XTypeGroup(label: 'JSON', extensions: <String>['json']),
+      ],
+    );
+    if (location == null) {
+      return;
+    }
+    await widget.controller.exportWorkspaceOrganization(location.path);
+  }
+
+  Future<void> _importWorkspaceOrganization() async {
+    final file = await openFile(
+      acceptedTypeGroups: <XTypeGroup>[
+        XTypeGroup(label: 'JSON', extensions: <String>['json']),
+      ],
+    );
+    if (file == null) {
+      return;
+    }
+    await widget.controller.importWorkspaceOrganization(file.path);
+  }
+
+  Future<void> _showProfilingHistoryDialog() async {
+    var history = widget.controller.profilingHistory;
+    final tables = <String>[
+      for (final table in widget.controller.schema.tables) table.name,
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => ProfilingHistoryDialog(
+          history: history,
+          tables: tables,
+          onRecordSnapshot: (table) async {
+            await widget.controller.recordProfilingSnapshotForTable(table);
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => history = widget.controller.profilingHistory,
+              );
+            }
+          },
+          onDeleteTable: (table) async {
+            await widget.controller.deleteProfilingHistoryForTable(table);
+            if (dialogContext.mounted) {
+              setDialogState(
+                () => history = widget.controller.profilingHistory,
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showQueryWorkloadDialog() async {
+    final analysis = analyzeQueryWorkload(
+      entries: widget.controller.queryHistory,
+      schemaTables: <String>{
+        for (final table in widget.controller.schema.tables) table.name,
+      },
+    );
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => QueryWorkloadDialog(analysis: analysis),
+    );
+  }
+
+  Future<void> _showSchemaDocumentationDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => SchemaDocumentationDialog(
+        schema: widget.controller.schema,
+        onLoadSamples: _loadSchemaDocumentationSamples,
+        onSave: _saveSchemaDocumentation,
+      ),
+    );
+  }
+
+  Future<Map<String, List<Map<String, Object?>>>>
+  _loadSchemaDocumentationSamples(List<String> tables) async {
+    final samples = <String, List<Map<String, Object?>>>{};
+    for (final table in tables) {
+      final page = await widget.controller.queryGateway.runQuery(
+        sql: 'SELECT * FROM ${quoteSqlIdentifier(table)} LIMIT 3',
+        params: const <Object?>[],
+        pageSize: 3,
+      );
+      samples[table] = page.rows;
+    }
+    return samples;
+  }
+
+  Future<void> _saveSchemaDocumentation(
+    String content,
+    String extension,
+  ) async {
+    final location = await getSaveLocation(
+      suggestedName: 'schema-docs.$extension',
+      acceptedTypeGroups: <XTypeGroup>[
+        XTypeGroup(
+          label: extension.toUpperCase(),
+          extensions: <String>[extension],
+        ),
+      ],
+    );
+    if (location == null) {
+      return;
+    }
+    await File(location.path).writeAsString(content);
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text('Saved schema documentation to ${location.path}')),
+    );
+  }
+
+  Future<void> _showImportLineageDialog() async {
+    final imports = widget.controller.provenanceLog.records
+        .where((record) => record.kind == ProvenanceEventKind.import)
+        .toList(growable: false);
+    ProvenanceRecord? latestFor(ImportRecipe recipe) {
+      for (final record in imports) {
+        if (record.sourcePath == recipe.sourcePath) {
+          return record;
+        }
+      }
+      return null;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (context) => ImportLineageDialog(
+        recipes: _recipeLibrary.imports,
+        provenanceByRecipeId: <String, ProvenanceRecord?>{
+          for (final recipe in _recipeLibrary.imports)
+            recipe.id: latestFor(recipe),
+        },
+      ),
+    );
+  }
+
+  Future<void> _showPerformanceBaselineDialog() async {
+    final tab = widget.controller.activeTab;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => PerformanceBaselineDialog(
+        library: widget.controller.performanceBaselines,
+        visibleBaselines: widget.controller.performanceBaselines.baselines,
+        activeSql: tab.sql,
+        activeParameterJson: tab.parameterJson,
+        environment: PerformanceEnvironment(
+          engineVersion: widget.controller.engineVersion ?? 'unknown',
+          platform: Platform.operatingSystem,
+          machineLabel: Platform.localHostname,
+        ),
+        datasetSignature:
+            widget.controller.toolingMetadata?.schemaFingerprint ?? '',
+        onMeasure: widget.controller.measureQueryMs,
+        onSave: widget.controller.savePerformanceBaseline,
+        onDelete: widget.controller.deletePerformanceBaseline,
+      ),
+    );
+  }
+
+  Future<void> _showMaintenanceHealthDialog() async {
+    final report = await widget.controller.maintenanceReport();
+    if (!mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => MaintenanceHealthDialog(
+        report: report,
+        vacuumCommand: widget.controller.vacuumCommand,
+        onRefresh: widget.controller.maintenanceReport,
+        onAnalyze: widget.controller.runDatabaseAnalyze,
+        onDeleteSidecar: widget.controller.deleteStaleSidecar,
       ),
     );
   }
@@ -3854,6 +4250,55 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           enabled: controller.hasOpenDatabase,
         ),
         command(
+          id: 'tools_workspace_organizer',
+          label: 'Workspace Organizer...',
+          icon: Icons.bookmarks_outlined,
+          onInvoke: _showWorkspaceOrganizerDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_profiling_history',
+          label: 'Profiling History...',
+          icon: Icons.timeline_outlined,
+          onInvoke: _showProfilingHistoryDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_query_workload',
+          label: 'Query Workload...',
+          icon: Icons.insights_outlined,
+          onInvoke: _showQueryWorkloadDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_schema_docs',
+          label: 'Generate Schema Docs...',
+          icon: Icons.description_outlined,
+          onInvoke: _showSchemaDocumentationDialog,
+          enabled: controller.schema.objects.isNotEmpty,
+        ),
+        command(
+          id: 'tools_import_lineage',
+          label: 'Import Lineage...',
+          icon: Icons.account_tree_outlined,
+          onInvoke: _showImportLineageDialog,
+          enabled: _recipeLibrary.imports.isNotEmpty,
+        ),
+        command(
+          id: 'tools_performance_baselines',
+          label: 'Performance Baselines...',
+          icon: Icons.speed_outlined,
+          onInvoke: _showPerformanceBaselineDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_maintenance_health',
+          label: 'Maintenance & Health...',
+          icon: Icons.health_and_safety_outlined,
+          onInvoke: _showMaintenanceHealthDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
           id: 'tools_schema_evolution',
           label: 'Schema Evolution...',
           icon: Icons.account_tree_outlined,
@@ -3973,6 +4418,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           label: 'Options / Preferences',
           icon: Icons.tune_outlined,
           onInvoke: _showPreferencesDialog,
+        ),
+        command(
+          id: 'help_onboarding',
+          label: 'Onboarding & Samples',
+          icon: Icons.school_outlined,
+          onInvoke: _showOnboardingDialog,
+        ),
+        command(
+          id: 'help_shortcut_trainer',
+          label: 'Shortcut Trainer',
+          icon: Icons.keyboard_alt_outlined,
+          onInvoke: _showShortcutTrainerDialog,
+        ),
+        command(
+          id: 'help_sql_reference',
+          label: 'SQL Quick Reference',
+          icon: Icons.menu_book_outlined,
+          onInvoke: () => _showHelpArticle('sql-reference'),
         ),
         command(
           id: 'help_docs',
@@ -6696,6 +7159,79 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ],
         );
       },
+    );
+  }
+
+  Future<void> _showOnboardingDialog() {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => OnboardingDialog(
+        onImportSample: _importSample,
+        onRunDemoQuery: _openDemoQuery,
+        onOpenShortcutTrainer: _showShortcutTrainerDialog,
+        onOpenSqlReference: () => _showHelpArticle('sql-reference'),
+      ),
+    );
+  }
+
+  Future<void> _importSample(String sampleId) async {
+    final content = await rootBundle.loadString('assets/samples/$sampleId.csv');
+    final directory = await Directory.systemTemp.createTemp(
+      'decent-bench-sample-',
+    );
+    final path = p.join(directory.path, '$sampleId.csv');
+    await File(path).writeAsString(content);
+    if (!mounted) {
+      return;
+    }
+    await _showGenericImportDialog(
+      sourcePath: path,
+      format: ImportFormatRegistry.instance.forKey(ImportFormatKey.csv),
+    );
+  }
+
+  void _openDemoQuery() {
+    widget.controller.createTab(
+      sql:
+          'SELECT c.city, COUNT(*) AS customers, SUM(c.lifetime_value) AS value\n'
+          'FROM customers c\n'
+          'GROUP BY c.city\n'
+          'ORDER BY value DESC;\n',
+    );
+    unawaited(widget.controller.runActiveTab());
+  }
+
+  Future<void> _showHelpArticle(String articleId) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => HelpCenterDialog(initialArticleId: articleId),
+    );
+  }
+
+  Future<void> _showShortcutTrainerDialog() {
+    final shortcuts = const ShortcutConfigService().load(
+      widget.controller.config,
+    );
+    final registry = _buildMenuCommandRegistry(widget.controller, shortcuts);
+    final entries = <ShortcutTrainerEntry>[
+      for (final binding in shortcuts.values)
+        ShortcutTrainerEntry(
+          commandId: binding.commandId,
+          label: registry[binding.commandId]?.label ?? binding.commandId,
+          keys: binding.displayLabel,
+        ),
+    ];
+    return showDialog<void>(
+      context: context,
+      builder: (context) => ShortcutTrainerDialog(
+        entries: entries,
+        onOpenPreferences: () {
+          Navigator.of(context).pop();
+          _showPreferencesDialog(
+            initialSection: PreferencesDialogSection.shortcuts,
+          );
+        },
+      ),
     );
   }
 

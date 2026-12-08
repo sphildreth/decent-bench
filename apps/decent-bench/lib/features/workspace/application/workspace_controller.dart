@@ -9,15 +9,19 @@ import '../../../app/logging/app_logger.dart';
 import '../../../app/logging/import_log_details.dart';
 import 'branch_controller.dart';
 import 'data_quality_controller.dart';
+import 'database_maintenance_service.dart';
 import 'diff_service.dart';
 import 'query_workflow_runner.dart';
 import '../domain/app_config.dart';
 import '../domain/data_masking.dart';
+import '../domain/maintenance_models.dart';
 import '../domain/data_quality_models.dart';
 import '../domain/export_masking.dart';
 import '../domain/excel_import_models.dart';
 import '../domain/provenance_models.dart';
 import '../domain/query_parameter_sets.dart';
+import '../domain/profiling_history_models.dart';
+import '../domain/query_performance_baselines.dart';
 import '../domain/schema_evolution_models.dart';
 import '../domain/query_workflow_models.dart';
 import '../domain/saved_query_models.dart';
@@ -25,6 +29,7 @@ import '../domain/sql_dump_import_models.dart';
 import '../domain/sqlite_import_models.dart';
 import '../domain/workspace_file_entry.dart';
 import '../domain/workspace_models.dart';
+import '../domain/workspace_organization.dart';
 import '../domain/workspace_shell_preferences.dart';
 import '../domain/workspace_state.dart';
 import '../infrastructure/app_config_store.dart';
@@ -34,7 +39,10 @@ import '../infrastructure/decentdb_bridge.dart';
 import '../infrastructure/decentdb_doctor_service.dart';
 import '../infrastructure/layout_persistence_service.dart';
 import '../infrastructure/provenance_store.dart';
+import '../infrastructure/profiling_history_store.dart';
+import '../infrastructure/query_performance_baseline_store.dart';
 import '../infrastructure/schema_version_store.dart';
+import '../infrastructure/workspace_organization_store.dart';
 import '../infrastructure/query_workflow_store.dart';
 import '../infrastructure/saved_query_library_store.dart';
 import '../infrastructure/workspace_state_store.dart';
@@ -60,6 +68,9 @@ class WorkspaceController extends ChangeNotifier {
     ProvenanceStore? provenanceStore,
     QueryWorkflowStore? queryWorkflowStore,
     SchemaVersionStore? schemaVersionStore,
+    QueryPerformanceBaselineStore? performanceBaselineStore,
+    ProfilingHistoryStore? profilingHistoryStore,
+    WorkspaceOrganizationStore? workspaceOrganizationStore,
     LayoutPersistenceService? layoutPersistenceService,
     AppLogger? logger,
     AppConfig? initialConfig,
@@ -72,6 +83,12 @@ class WorkspaceController extends ChangeNotifier {
        _provenanceStore = provenanceStore ?? FileProvenanceStore(),
        _queryWorkflowStore = queryWorkflowStore ?? FileQueryWorkflowStore(),
        _schemaVersionStore = schemaVersionStore ?? FileSchemaVersionStore(),
+       _performanceBaselineStore =
+           performanceBaselineStore ?? FileQueryPerformanceBaselineStore(),
+       _profilingHistoryStore =
+           profilingHistoryStore ?? FileProfilingHistoryStore(),
+       _workspaceOrganizationStore =
+           workspaceOrganizationStore ?? FileWorkspaceOrganizationStore(),
        _layoutPersistenceService =
            layoutPersistenceService ?? const LayoutPersistenceService() {
     if (initialConfig != null) {
@@ -111,6 +128,9 @@ class WorkspaceController extends ChangeNotifier {
   final ProvenanceStore _provenanceStore;
   final QueryWorkflowStore _queryWorkflowStore;
   final SchemaVersionStore _schemaVersionStore;
+  final QueryPerformanceBaselineStore _performanceBaselineStore;
+  final ProfilingHistoryStore _profilingHistoryStore;
+  final WorkspaceOrganizationStore _workspaceOrganizationStore;
   final LayoutPersistenceService _layoutPersistenceService;
 
   AppConfig config = AppConfig.defaults();
@@ -122,6 +142,10 @@ class WorkspaceController extends ChangeNotifier {
   MaskingRuleSet exportMaskingRules = MaskingRuleSet.empty;
   QueryWorkflowLibrary workflowLibrary = QueryWorkflowLibrary.empty;
   SchemaVersionLibrary schemaVersions = SchemaVersionLibrary();
+  PerformanceBaselineLibrary performanceBaselines =
+      PerformanceBaselineLibrary();
+  ProfilingHistory profilingHistory = ProfilingHistory();
+  WorkspaceOrganization workspaceOrganization = WorkspaceOrganization.empty;
   late final QueryWorkflowRunner _queryWorkflowRunner = QueryWorkflowRunner(
     executeStep: _executeWorkflowStep,
   );
@@ -391,6 +415,9 @@ class WorkspaceController extends ChangeNotifier {
       await _loadProvenance(session.path);
       await _loadWorkflowLibrary(session.path);
       await _loadSchemaVersions(session.path);
+      await _loadPerformanceBaselines(session.path);
+      await _loadProfilingHistory(session.path);
+      await _loadWorkspaceOrganization(session.path);
       _restoreTabs(restoredState, notify: false);
       await refreshSchema(showLoadingState: false);
       branch.attachWorkspace(databasePath: session.path);
@@ -440,7 +467,13 @@ class WorkspaceController extends ChangeNotifier {
       provenanceLog = ProvenanceLog.empty;
       workflowLibrary = QueryWorkflowLibrary.empty;
       schemaVersions = SchemaVersionLibrary();
+      performanceBaselines = PerformanceBaselineLibrary();
+      profilingHistory = ProfilingHistory();
+      workspaceOrganization = WorkspaceOrganization.empty;
       schemaVersions = SchemaVersionLibrary();
+      performanceBaselines = PerformanceBaselineLibrary();
+      profilingHistory = ProfilingHistory();
+      workspaceOrganization = WorkspaceOrganization.empty;
       _setWorkspaceError(error.toString());
       _resetTabs(notify: false, resetCounters: true);
       _logger.error(
@@ -1514,6 +1547,361 @@ class WorkspaceController extends ChangeNotifier {
         category: 'workspace',
         operation: 'persist_schema_versions',
         message: 'Could not save recorded schema versions.',
+        databasePath: targetPath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  late final DatabaseMaintenanceService _maintenanceService =
+      DatabaseMaintenanceService(gateway: _gateway);
+
+  Future<MaintenanceReport> maintenanceReport({bool checkIntegrity = true}) {
+    final path = databasePath;
+    if (path == null) {
+      throw StateError('Open a DecentDB file first.');
+    }
+    return _maintenanceService.inspect(
+      databasePath: path,
+      engineVersion: engineVersion,
+      nativeLibraryPath: nativeLibraryPath,
+      checkIntegrity: checkIntegrity,
+    );
+  }
+
+  Future<void> runDatabaseAnalyze() => _maintenanceService.analyze();
+
+  Future<void> deleteStaleSidecar(WorkspaceSidecar sidecar) =>
+      _maintenanceService.deleteSidecar(sidecar);
+
+  String get vacuumCommand {
+    final path = databasePath;
+    return path == null ? '' : vacuumGuidance(path);
+  }
+
+  Future<void> savePerformanceBaseline(
+    QueryPerformanceBaseline baseline,
+  ) async {
+    performanceBaselines = performanceBaselines.upsert(baseline);
+    await _persistPerformanceBaselines();
+    workspaceError = null;
+    workspaceMessage = 'Saved performance baseline "${baseline.name}".';
+    _safeNotify();
+  }
+
+  Future<void> deletePerformanceBaseline(String id) async {
+    performanceBaselines = performanceBaselines.remove(id);
+    await _persistPerformanceBaselines();
+    workspaceError = null;
+    workspaceMessage = 'Deleted performance baseline.';
+    _safeNotify();
+  }
+
+  Future<double> measureQueryMs(String sql, String parameterJson) async {
+    final params = decodeParameterSetValues(parameterJson);
+    final stopwatch = Stopwatch()..start();
+    final page = await _gateway.runQuery(
+      sql: sql,
+      params: params,
+      pageSize: config.defaultPageSize,
+      timeout: Duration(seconds: config.queryTimeoutSeconds),
+    );
+    stopwatch.stop();
+    if (!page.done && page.cursorId != null) {
+      unawaited(_gateway.cancelQuery(page.cursorId!));
+    }
+    return stopwatch.elapsedMicroseconds / 1000.0;
+  }
+
+  Future<void> _loadPerformanceBaselines(String databasePath) async {
+    try {
+      performanceBaselines = await _performanceBaselineStore.load(databasePath);
+    } catch (error, stackTrace) {
+      performanceBaselines = PerformanceBaselineLibrary();
+      _logger.warning(
+        category: 'workspace',
+        operation: 'load_performance_baselines',
+        message: 'Could not load performance baselines.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _persistPerformanceBaselines() async {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return;
+    }
+    try {
+      await _performanceBaselineStore.save(targetPath, performanceBaselines);
+    } catch (error, stackTrace) {
+      _logger.error(
+        category: 'workspace',
+        operation: 'persist_performance_baselines',
+        message: 'Could not save performance baselines.',
+        databasePath: targetPath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> recordProfilingSnapshotForTable(String table) async {
+    final run = dataQuality.currentRun;
+    if (run == null) {
+      workspaceError = 'Run a quality profile before recording a snapshot.';
+      workspaceMessage = null;
+      _safeNotify();
+      return;
+    }
+    TableQualitySummary? summary;
+    for (final candidate in run.profileSummaries) {
+      if (candidate.tableName == table) {
+        summary = candidate;
+        break;
+      }
+    }
+    if (summary == null) {
+      workspaceError = 'No profile summary for table "$table".';
+      workspaceMessage = null;
+      _safeNotify();
+      return;
+    }
+    final completedAt = run.completedAt ?? run.startedAt;
+    final snapshot = ProfilingSnapshot(
+      id: '${run.runId}-$table',
+      recordedAt: completedAt.toUtc(),
+      table: table,
+      rowCount: summary.rowCount,
+      schemaFingerprint: run.schemaFingerprint,
+      columns: <ProfilingColumnSnapshot>[
+        for (final column in summary.columnSummaries)
+          ProfilingColumnSnapshot(
+            column: column.columnName,
+            nullPercent: column.nullPercent,
+            distinctCount: column.distinctCount,
+            minValue: column.minValueDisplay,
+            maxValue: column.maxValueDisplay,
+          ),
+      ],
+    );
+    profilingHistory = profilingHistory.add(snapshot);
+    await _persistProfilingHistory();
+    workspaceError = null;
+    workspaceMessage = 'Recorded profiling snapshot for "$table".';
+    _safeNotify();
+  }
+
+  Future<void> deleteProfilingHistoryForTable(String table) async {
+    profilingHistory = profilingHistory.removeTable(table);
+    await _persistProfilingHistory();
+    workspaceError = null;
+    workspaceMessage = 'Deleted profiling history for "$table".';
+    _safeNotify();
+  }
+
+  Future<void> _loadProfilingHistory(String databasePath) async {
+    try {
+      profilingHistory = await _profilingHistoryStore.load(databasePath);
+    } catch (error, stackTrace) {
+      profilingHistory = ProfilingHistory();
+      _logger.warning(
+        category: 'workspace',
+        operation: 'load_profiling_history',
+        message: 'Could not load profiling history.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _persistProfilingHistory() async {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return;
+    }
+    try {
+      await _profilingHistoryStore.save(targetPath, profilingHistory);
+    } catch (error, stackTrace) {
+      _logger.error(
+        category: 'workspace',
+        operation: 'persist_profiling_history',
+        message: 'Could not save profiling history.',
+        databasePath: targetPath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<TabSession> saveTabSession(
+    String name, {
+    bool asTemplate = false,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final session = TabSession(
+      id: 'session-${now.microsecondsSinceEpoch}',
+      name: name.trim().isEmpty ? 'Session' : name.trim(),
+      isTemplate: asTemplate,
+      tabs: <TabSnapshot>[
+        for (final tab in tabs)
+          TabSnapshot(
+            title: tab.title,
+            sql: tab.sql,
+            parameterJson: tab.parameterJson,
+          ),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    );
+    workspaceOrganization = workspaceOrganization.upsertSession(session);
+    await _persistWorkspaceOrganization();
+    workspaceError = null;
+    workspaceMessage = asTemplate
+        ? 'Saved workspace template "${session.name}".'
+        : 'Saved tab session "${session.name}".';
+    _safeNotify();
+    return session;
+  }
+
+  void restoreTabSession(String sessionId) {
+    final session = workspaceOrganization.sessionById(sessionId);
+    if (session == null) {
+      workspaceError = 'Tab session not found.';
+      workspaceMessage = null;
+      _safeNotify();
+      return;
+    }
+    final restored = <QueryTabState>[
+      for (final snapshot in session.tabs)
+        QueryTabState.initial(
+          id: _newTabId(),
+          title: snapshot.title,
+          sql: snapshot.sql,
+          parameterJson: snapshot.parameterJson,
+          exportPath: _suggestExportPathForTitle(snapshot.title),
+        ),
+    ];
+    if (restored.isEmpty) {
+      return;
+    }
+    tabs = <QueryTabState>[...tabs, ...restored];
+    _activeTabId = restored.first.id;
+    _scheduleWorkspaceStateSave();
+    workspaceError = null;
+    workspaceMessage =
+        'Opened ${restored.length} tab(s) from "${session.name}".';
+    _safeNotify();
+  }
+
+  Future<void> deleteTabSession(String id) async {
+    workspaceOrganization = workspaceOrganization.removeSession(id);
+    await _persistWorkspaceOrganization();
+    _safeNotify();
+  }
+
+  Future<void> saveWorkspaceBookmark({
+    required String name,
+    required WorkspaceBookmarkKind kind,
+    required String target,
+    String note = '',
+  }) async {
+    final now = DateTime.now().toUtc();
+    final bookmark = WorkspaceBookmark(
+      id: 'bookmark-${now.microsecondsSinceEpoch}',
+      name: name.trim().isEmpty ? 'Bookmark' : name.trim(),
+      kind: kind,
+      target: target,
+      note: note,
+      createdAt: now,
+    );
+    workspaceOrganization = workspaceOrganization.upsertBookmark(bookmark);
+    await _persistWorkspaceOrganization();
+    workspaceMessage = 'Saved bookmark "${bookmark.name}".';
+    _safeNotify();
+  }
+
+  Future<void> deleteWorkspaceBookmark(String id) async {
+    workspaceOrganization = workspaceOrganization.removeBookmark(id);
+    await _persistWorkspaceOrganization();
+    _safeNotify();
+  }
+
+  Future<void> saveQueryCollection({
+    required String name,
+    required List<String> queryIds,
+  }) async {
+    final now = DateTime.now().toUtc();
+    final collection = QueryCollection(
+      id: 'collection-${now.microsecondsSinceEpoch}',
+      name: name.trim().isEmpty ? 'Collection' : name.trim(),
+      queryIds: queryIds,
+      createdAt: now,
+    );
+    workspaceOrganization = workspaceOrganization.upsertCollection(collection);
+    await _persistWorkspaceOrganization();
+    workspaceMessage = 'Saved query collection "${collection.name}".';
+    _safeNotify();
+  }
+
+  Future<void> deleteQueryCollection(String id) async {
+    workspaceOrganization = workspaceOrganization.removeCollection(id);
+    await _persistWorkspaceOrganization();
+    _safeNotify();
+  }
+
+  Future<void> exportWorkspaceOrganization(String path) async {
+    await File(path)
+        .writeAsString(workspaceOrganization.encodePortableSnapshot());
+    workspaceMessage = 'Exported portable workspace snapshot.';
+    _safeNotify();
+  }
+
+  Future<void> importWorkspaceOrganization(String path) async {
+    final source = await File(path).readAsString();
+    workspaceOrganization = WorkspaceOrganization.importPortableSnapshot(
+      source,
+      base: workspaceOrganization,
+    );
+    await _persistWorkspaceOrganization();
+    workspaceMessage = 'Imported portable workspace snapshot.';
+    _safeNotify();
+  }
+
+  Future<void> _loadWorkspaceOrganization(String databasePath) async {
+    try {
+      workspaceOrganization = await _workspaceOrganizationStore.load(
+        databasePath,
+      );
+    } catch (error, stackTrace) {
+      workspaceOrganization = WorkspaceOrganization.empty;
+      _logger.warning(
+        category: 'workspace',
+        operation: 'load_workspace_organization',
+        message: 'Could not load workspace organization.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _persistWorkspaceOrganization() async {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return;
+    }
+    try {
+      await _workspaceOrganizationStore.save(targetPath, workspaceOrganization);
+    } catch (error, stackTrace) {
+      _logger.error(
+        category: 'workspace',
+        operation: 'persist_workspace_organization',
+        message: 'Could not save workspace organization.',
         databasePath: targetPath,
         error: error,
         stackTrace: stackTrace,

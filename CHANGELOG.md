@@ -54,6 +54,38 @@ This file records notable project changes. It follows the
 - **Query contract tests.** `dbench contract --database <db> --suite <file>`
   runs column/type/row/sample/performance assertions and emits machine-readable
   JSON for CI. See ADR-0082.
+- **Import lineage.** `Tools > Import Lineage...` renders a read-only
+  source → format → transforms → tables graph from recorded import recipes and
+  provenance row counts. See BEN-81.
+- **SQL linting.** The SQL editor shows advisory `missing-where`,
+  `select-star`, `select-without-where`, `implicit-coercion`, and
+  `unindexed-join` issues while typing.
+- **Accessibility pass.** Results cells/rows/headers expose semantics, the grid
+  supports arrow/Home/End/Page keyboard navigation with visible selection and
+  focus treatment, and an accessibility audit records follow-ups. High-contrast
+  themes remain available in Preferences.
+- **Maintenance & health.** `Tools > Maintenance & Health...` reports database/
+  WAL/SHM sizes, integrity, engine/native context, and workspace sidecars;
+  runs `ANALYZE` behind a confirmation, deletes stale sidecars, and provides
+  the supported `decentdb vacuum` command. See ADR-0083.
+- **Schema documentation generator.** `Tools > Generate Schema Docs...` produces
+  deterministic Markdown or standalone HTML with optional bounded samples.
+- **Workspace organizer.** Sessions, templates, query/table bookmarks, saved-
+  query collections, and portable JSON snapshots with no absolute paths. See
+  ADR-0086.
+- **Query workload analysis.** `Tools > Query Workload...` summarizes frequent,
+  slow, and failing queries, unused tables, advisory index hints, and an
+  elapsed-time trend from bounded history.
+- **Profiling history.** `Tools > Profiling History...` records bounded
+  quality snapshots and shows row-count, null-percentage, and schema-drift
+  trends. See ADR-0084.
+- **Onboarding and offline reference.** `Help > Onboarding & Samples` walks the
+  import → query → export loop with bundled synthetic CSVs; Help also gains an
+  offline DecentDB SQL quick reference and a searchable shortcut trainer. The
+  Execution Plan tab gains an **Explain** summary.
+- **Query performance baselines.** `Tools > Performance Baselines...` records
+  environment-aware baselines and compares current timings with tolerance bands.
+  See ADR-0085.
 
 - **Import and export recipes.** Successful generic imports and query exports
   now save a per-workspace recipe; `Import > Re-run Last Import` and

@@ -60,3 +60,9 @@ LIMIT 100;
 ```
 
 Use a small `LIMIT` while exploring unfamiliar data. It keeps the first result fast and easy to read.
+
+## Guided first run
+
+Open **Help > Onboarding & Samples** for a short tour using the bundled
+synthetic `customers.csv` and `orders.csv` datasets. It walks import → query →
+export and links to the offline SQL reference and shortcut trainer.

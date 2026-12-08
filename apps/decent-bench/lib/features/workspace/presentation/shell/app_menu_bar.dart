@@ -164,6 +164,13 @@ class NativeAppMenuHost extends StatelessWidget {
               _platformCommandItem('tools_export_quality_report'),
               _platformCommandItem('tools_compare_tables'),
               _platformCommandItem('tools_provenance'),
+              _platformCommandItem('tools_workspace_organizer'),
+              _platformCommandItem('tools_profiling_history'),
+              _platformCommandItem('tools_query_workload'),
+              _platformCommandItem('tools_schema_docs'),
+              _platformCommandItem('tools_import_lineage'),
+              _platformCommandItem('tools_performance_baselines'),
+              _platformCommandItem('tools_maintenance_health'),
               _platformCommandItem('tools_schema_evolution'),
               _platformCommandItem('tools_query_workflows'),
               _platformCommandItem('tools_export_masking'),
@@ -197,6 +204,9 @@ class NativeAppMenuHost extends StatelessWidget {
         menus: <PlatformMenuItem>[
           PlatformMenuItemGroup(
             members: <PlatformMenuItem>[
+              _platformCommandItem('help_onboarding'),
+              _platformCommandItem('help_shortcut_trainer'),
+              _platformCommandItem('help_sql_reference'),
               _platformCommandItem('help_docs'),
               _platformCommandItem('help_keyboard_shortcuts'),
               _platformCommandItem('help_about'),
@@ -379,6 +389,13 @@ class AppMenuBar extends StatelessWidget {
               _commandItem('tools_query_history'),
               _commandItem('tools_database_statistics'),
               _commandItem('tools_provenance'),
+              _commandItem('tools_workspace_organizer'),
+              _commandItem('tools_profiling_history'),
+              _commandItem('tools_query_workload'),
+              _commandItem('tools_schema_docs'),
+              _commandItem('tools_import_lineage'),
+              _commandItem('tools_performance_baselines'),
+              _commandItem('tools_maintenance_health'),
               _commandItem('tools_schema_evolution'),
               _commandItem('tools_query_workflows'),
               _commandItem('tools_export_masking'),
@@ -391,6 +408,9 @@ class AppMenuBar extends StatelessWidget {
           ),
           SubmenuButton(
             menuChildren: <Widget>[
+              _commandItem('help_onboarding'),
+              _commandItem('help_shortcut_trainer'),
+              _commandItem('help_sql_reference'),
               _commandItem('help_docs'),
               _commandItem('help_keyboard_shortcuts'),
               _commandItem('help_about'),

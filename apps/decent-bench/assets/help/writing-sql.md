@@ -79,3 +79,20 @@ does not change the database.
 When SQL can modify data, Decent Bench may ask for confirmation or offer a branch-based safety path when the current DecentDB binding supports it.
 
 For technical users: Decent Bench sends SQL to DecentDB rather than using a separate app-specific SQL dialect. If a statement is valid for the pinned DecentDB engine, the editor should not block it just because there is no dedicated UI for that feature.
+
+## SQL linting
+
+The editor shows advisory lint chips above the SQL surface. Rules cover
+missing `WHERE` on mutations, `SELECT *`, table scans without a filter,
+quoted/literal coercion, and joins on columns without an index (when schema
+metadata is loaded). Lints never block execution.
+
+## Workload and performance analysis
+
+- **Tools > Query Workload...** summarizes the most frequent, slowest, and
+  failing queries, unused tables, advisory index hints, and an elapsed-time
+  trend from the bounded query history.
+- **Tools > Performance Baselines...** records the active query's timing with
+  engine/platform context and compares later runs inside a tolerance band.
+- **Execution Plan > Explain** turns the plan tree into a short description
+  with advisory scan and join notes.

@@ -31,3 +31,17 @@ If a file was created by an older DecentDB format and needs migration, Decent Be
 - Keep important `.ddb` files in a normal folder, not a temporary download folder.
 - Do not delete sidecar files while the database is open.
 - Use **Save As** before risky experiments if you want an easy fallback copy.
+
+## Organize workspaces
+
+**Tools > Workspace Organizer...** keeps reusable workspace content beside the
+workspace state:
+
+- **Sessions** capture the current tabs (title, SQL, parameter values).
+- **Templates** are sessions you can apply to open their tabs again.
+- **Bookmarks** point at a query or table with a note.
+- **Collections** group saved queries.
+- **Portable** export/import writes a JSON snapshot with no absolute paths.
+  Query text and parameter values are included, so review it before sharing.
+
+Restoring a session appends its tabs rather than replacing the current set.

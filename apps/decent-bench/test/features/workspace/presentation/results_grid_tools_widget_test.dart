@@ -140,4 +140,23 @@ void main() {
     );
     expect(changed, 'Ada');
   });
+
+  testWidgets('exposes cell and row semantics', (tester) async {
+    tester.view.physicalSize = const Size(1600, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      harness(state: const ResultsGridInteractionState()),
+    );
+    await tester.pump();
+
+    expect(find.bySemanticsLabel(RegExp('name')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp(r'Row\s*1')), findsOneWidget);
+    handle.dispose();
+  });
 }

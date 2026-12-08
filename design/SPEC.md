@@ -438,6 +438,64 @@ See ADR-0070.
   emits machine-readable results (exit 0 pass, 1 failure, 2 usage/suite error).
 - See ADR-0082.
 
+### 4.2n Import lineage
+
+- `Tools > Import Lineage...` renders a read-only source → format → transform →
+  target graph for a recorded import recipe, using provenance row counts where
+  available.
+- See BEN-81.
+
+### 4.2o SQL linting
+
+- The SQL editor shows advisory issues for missing WHERE on mutations,
+  `SELECT *`, table scans without a WHERE, quoted/literal coercion, and joins
+  on unindexed columns (when schema index metadata is available).
+- Lints never block execution and are not persisted.
+
+### 4.2p Maintenance and health
+
+- `Tools > Maintenance & Health...` reports file/WAL/SHM sizes, integrity,
+  engine/native context, and workspace sidecars, runs `ANALYZE` behind a
+  confirmation, deletes stale sidecars, and provides the supported
+  `decentdb vacuum` command for explicit compaction.
+- See ADR-0083.
+
+### 4.2q Schema documentation
+
+- `Tools > Generate Schema Docs...` produces deterministic Markdown or
+  standalone HTML with optional bounded sample rows.
+
+### 4.2r Workspace organization
+
+- Sessions capture tabs, templates apply a saved set, bookmarks point at a
+  query or table, and collections group saved queries.
+- Portable JSON snapshots contain no absolute paths; import merges by id.
+- See ADR-0086.
+
+### 4.2s Query workload analysis
+
+- `Tools > Query Workload...` summarizes frequent/slow/failing queries, unused
+  tables, advisory index hints, and elapsed-time trends from bounded history.
+
+### 4.2t Profiling history
+
+- `Tools > Profiling History...` records bounded quality snapshots and shows
+  row-count, null-percentage, and schema-drift trends.
+- See ADR-0084.
+
+### 4.2u Onboarding and offline reference
+
+- `Help > Onboarding & Samples` walks the first import → query → export loop
+  with bundled synthetic CSV samples.
+- Help includes an offline DecentDB SQL quick reference and a searchable
+  shortcut trainer. The Execution Plan tab offers an **Explain** summary.
+
+### 4.2v Query performance baselines
+
+- `Tools > Performance Baselines...` records environment-aware timings and
+  compares current measurements with tolerance bands.
+- See ADR-0085.
+
 ### 4.3 SQL editor and results tabs
 
 Each tab owns:

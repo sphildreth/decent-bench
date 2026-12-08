@@ -1,0 +1,6 @@
+customer_id,name,email,city,signup_date,lifetime_value
+1,Ada Lovelace,ada@example.com,London,2024-01-15,1250.50
+2,Grace Hopper,grace@example.com,New York,2024-03-02,980.00
+3,Alan Turing,alan@example.com,Cambridge,2024-05-21,430.25
+4,Katherine Johnson,katherine@example.com,Hampton,2024-07-08,2200.00
+5,Edsger Dijkstra,edsger@example.com,Rotterdam,2024-09-30,315.75

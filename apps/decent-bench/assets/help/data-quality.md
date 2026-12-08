@@ -72,3 +72,10 @@ dbench quality --database /path/to/workspace.ddb \
 ```
 
 Use `dbench quality --help` for target table, sampled mode, and privacy options.
+
+## Profiling history and trends
+
+Use **Tools > Profiling History...** after a quality run to record a bounded
+snapshot per table. The dialog shows the snapshot timeline and compares the
+newest window: row-count change, per-column null-percentage change, and
+schema-fingerprint drift. History is per workspace and can be deleted per table.

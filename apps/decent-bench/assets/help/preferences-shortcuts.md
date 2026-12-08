@@ -34,3 +34,11 @@ If a shortcut does not trigger, check whether focus is inside a text field or wh
 ## Command palette
 
 Use **View > Command Palette** when you know what you want to do but do not remember which menu contains it. Search for the command name, then press Enter.
+
+## Accessibility and high contrast
+
+Built-in high-contrast themes are available in **Preferences > Appearance**:
+High Contrast Dark, High Contrast Light, Blue Contrast Dark, and Amber Contrast
+Dark. The results grid supports arrow-key navigation, Home/End across a row,
+Page Up/Down by ten rows, semantic cell/row labels, and a visible selected-cell
+border. See `design/ACCESSIBILITY_AUDIT.md` for the current audit and follow-ups.

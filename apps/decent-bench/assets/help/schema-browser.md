@@ -67,3 +67,12 @@ You can export the diagram as an image when you need to include it in notes or s
 ## When schema details are missing
 
 Some details depend on what the current DecentDB binding exposes. When a detail is unavailable, Decent Bench should keep the rest of schema browsing usable and show a clear message instead of failing the whole view.
+
+## Schema documentation and import lineage
+
+- **Tools > Generate Schema Docs...** writes deterministic Markdown or
+  standalone HTML for tables, views, columns, indexes, constraints, and
+  triggers. Sample rows are opt-in and capped.
+- **Tools > Import Lineage...** renders a read-only source → format →
+  transforms → target graph for a recorded import, including row counts from
+  provenance when available.

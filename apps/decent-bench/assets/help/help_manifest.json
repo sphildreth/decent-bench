@@ -180,6 +180,47 @@
         "help"
       ],
       "asset": "assets/help/troubleshooting.md"
+    },
+    {
+      "id": "sql-reference",
+      "title": "DecentDB SQL Quick Reference",
+      "category": "Reference",
+      "summary": "Offline reference for DecentDB types, queries, writes, functions, and EXPLAIN.",
+      "tags": [
+        "sql",
+        "reference",
+        "types",
+        "functions",
+        "explain"
+      ],
+      "asset": "assets/help/sql-reference.md"
+    },
+    {
+      "id": "onboarding-tour",
+      "title": "Your First Loop: Import, Query, Export",
+      "category": "Start Here",
+      "summary": "A guided tour using the bundled sample datasets.",
+      "tags": [
+        "tutorial",
+        "onboarding",
+        "sample",
+        "import",
+        "export"
+      ],
+      "asset": "assets/help/onboarding-tour.md"
+    },
+    {
+      "id": "shortcut-trainer",
+      "title": "Shortcut Trainer",
+      "category": "Personal Setup",
+      "summary": "Practice keyboard shortcuts and see the full configurable list.",
+      "tags": [
+        "shortcuts",
+        "keyboard",
+        "accessibility",
+        "practice"
+      ],
+      "asset": "assets/help/shortcut-trainer.md"
     }
   ]
 }

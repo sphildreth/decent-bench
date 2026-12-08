@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../../app/theme_system/decent_bench_theme_extension.dart';
 import '../../domain/app_config.dart';
 import '../../domain/saved_query_models.dart';
+import '../../domain/sql_lint.dart';
 import '../../domain/sql_autocomplete.dart';
 import '../../domain/workspace_models.dart';
 import 'shell_pane_frame.dart';
@@ -61,6 +62,7 @@ class SqlEditorPane extends StatelessWidget {
     this.errorMessage,
     this.showRunBufferButton = false,
     this.parameterSets = const <SavedParameterSet>[],
+    this.sqlLintIssues = const <SqlLintIssue>[],
     this.activeParameterSetId,
     this.onApplyParameterSet,
     this.onSaveParameterSet,
@@ -114,6 +116,7 @@ class SqlEditorPane extends StatelessWidget {
   final String? errorMessage;
   final bool showRunBufferButton;
   final List<SavedParameterSet> parameterSets;
+  final List<SqlLintIssue> sqlLintIssues;
   final String? activeParameterSetId;
   final ValueChanged<String>? onApplyParameterSet;
   final Future<void> Function(String name)? onSaveParameterSet;
@@ -160,6 +163,7 @@ class SqlEditorPane extends StatelessWidget {
             onSelectTab: onSelectTab,
             onCloseTab: onCloseTab,
           ),
+          if (sqlLintIssues.isNotEmpty) _SqlLintBar(issues: sqlLintIssues),
           if (showFindBar)
             _FindBar(
               controller: findController,
@@ -1371,6 +1375,59 @@ class _StateChip extends StatelessWidget {
         label,
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: textColor ?? tokens.editor.tabInactiveText),
+      ),
+    );
+  }
+}
+
+class _SqlLintBar extends StatelessWidget {
+  const _SqlLintBar({required this.issues});
+
+  final List<SqlLintIssue> issues;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.decentBenchTheme;
+    final theme = Theme.of(context);
+    final warnings = issues
+        .where((issue) => issue.severity == SqlLintSeverity.warning)
+        .length;
+    final shown = issues.take(6).toList(growable: false);
+    final hidden = issues.length - shown.length;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        border: Border(bottom: BorderSide(color: tokens.colors.border)),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Icon(
+            warnings > 0 ? Icons.warning_amber_rounded : Icons.info_outline,
+            size: 16,
+            color: warnings > 0
+                ? theme.colorScheme.error
+                : theme.colorScheme.primary,
+          ),
+          Text(
+            'SQL lint: ${issues.length} issue(s)',
+            style: theme.textTheme.labelMedium,
+          ),
+          for (final issue in shown)
+            Tooltip(
+              message: issue.message,
+              child: Chip(
+                visualDensity: VisualDensity.compact,
+                label: Text(issue.ruleId),
+              ),
+            ),
+          if (hidden > 0)
+            Text('+$hidden more', style: theme.textTheme.bodySmall),
+        ],
       ),
     );
   }

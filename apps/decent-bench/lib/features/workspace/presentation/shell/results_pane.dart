@@ -754,6 +754,7 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                       ),
                                       width: _widthFor(column),
                                       pinned: true,
+                                      semanticLabel: column,
                                       selected: _isCellSelected(
                                         sourceRow,
                                         column,
@@ -849,6 +850,7 @@ class _ResultsGridState extends State<_ResultsGrid> {
                                               ),
                                             ),
                                             width: _widthFor(column),
+                                            semanticLabel: column,
                                             selected: _isCellSelected(
                                               sourceRow,
                                               column,
@@ -1029,6 +1031,7 @@ class _GridCell extends StatelessWidget {
     this.pinned = false,
     this.errorText,
     this.highlightColor,
+    this.semanticLabel,
     this.tooltip,
     this.onTap,
     this.onSecondaryTapDown,
@@ -1047,6 +1050,7 @@ class _GridCell extends StatelessWidget {
   final bool pinned;
   final String? errorText;
   final Color? highlightColor;
+  final String? semanticLabel;
   final String? tooltip;
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onSecondaryTapDown;
@@ -1083,6 +1087,9 @@ class _GridCell extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         border: Border(
+          left: selected
+              ? BorderSide(color: tokens.colors.accent, width: 2)
+              : BorderSide.none,
           right: BorderSide(color: tokens.resultsGrid.gridLine),
           bottom: BorderSide(
             color: hasError ? tokens.colors.error : tokens.resultsGrid.gridLine,
@@ -1189,15 +1196,22 @@ class _GridCell extends StatelessWidget {
         ? child
         : Tooltip(message: effectiveTooltip, child: child);
 
+    final semanticChild = Semantics(
+      label: semanticLabel ?? text,
+      selected: isHeader ? null : selected || rowSelected,
+      header: isHeader,
+      child: wrappedChild,
+    );
     if (isHeader || onTap == null) {
-      return wrappedChild;
+      return semanticChild;
     }
     return InkWell(
       onTap: onTap,
+      focusColor: tokens.colors.accent.withValues(alpha: 0.2),
       onSecondaryTapDown: onSecondaryTapDown == null
           ? null
           : (details) => onSecondaryTapDown!(details.globalPosition),
-      child: wrappedChild,
+      child: semanticChild,
     );
   }
 }
@@ -1249,10 +1263,19 @@ class _RowHeaderCell extends StatelessWidget {
         ),
       ),
     );
+    final semanticChild = Semantics(
+      label: isHeader ? 'Row numbers' : 'Row $label',
+      selected: isHeader ? null : selected,
+      child: child,
+    );
     if (isHeader || onTap == null) {
-      return child;
+      return semanticChild;
     }
-    return InkWell(onTap: onTap, child: child);
+    return InkWell(
+      onTap: onTap,
+      focusColor: tokens.colors.accent.withValues(alpha: 0.2),
+      child: semanticChild,
+    );
   }
 }
 
@@ -2003,6 +2026,11 @@ class _ExecutionPlanToolbar extends StatelessWidget {
               label: '${entry.key} ${entry.value}',
             ),
           TextButton.icon(
+            onPressed: () => _showPlanExplanation(context, visualization),
+            icon: const Icon(Icons.lightbulb_outline, size: 16),
+            label: const Text('Explain'),
+          ),
+          TextButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: visualization.rawText));
             },
@@ -2235,4 +2263,34 @@ class _MessageLevelBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+Future<void> _showPlanExplanation(
+  BuildContext context,
+  ExplainPlanVisualization visualization,
+) {
+  final summary = explainPlanSummary(visualization);
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Plan Explanation'),
+      content: SizedBox(
+        width: 640,
+        child: SingleChildScrollView(child: SelectableText(summary)),
+      ),
+      actions: <Widget>[
+        TextButton.icon(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: summary));
+          },
+          icon: const Icon(Icons.copy_outlined, size: 18),
+          label: const Text('Copy'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
+    ),
+  );
 }

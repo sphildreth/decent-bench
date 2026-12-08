@@ -59,3 +59,16 @@ Include:
 - The exact error message
 - Whether the same file opened or imported successfully before
 - The smallest steps that reproduce the issue
+
+## Maintenance and health
+
+Use **Tools > Maintenance & Health...** when a workspace feels slow or a file
+looks suspicious:
+
+- Check database/WAL/SHM sizes, engine, and native-library resolution.
+- Run `PRAGMA integrity_check` and review the result.
+- **Run ANALYZE** to refresh planner statistics (safe, non-destructive).
+- Delete stale workspace sidecar files whose database no longer exists.
+- For compaction, copy the provided `decentdb vacuum` command, close the
+  workspace, run it, replace the original, and reopen. VACUUM is not run
+  against the open file.

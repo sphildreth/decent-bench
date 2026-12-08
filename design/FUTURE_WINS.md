@@ -41,6 +41,11 @@ tracker state; use the tracker for execution state. Current position:
   import modes (BEN-71), advanced transforms/presets (BEN-72), and query
   contract tests (BEN-73). Rank 22 export masking (BEN-75) was delivered with
   the same masking rule set.
+- Ranks 21-31 were delivered in the same sprint: workspace organization
+  (BEN-74), accessibility (BEN-76), maintenance/health (BEN-77), SQL linting
+  (BEN-78), onboarding/docs (BEN-79), workload analysis (BEN-80), lineage
+  (BEN-81), schema docs (BEN-82), performance baselines (BEN-83), and profiling
+  history (BEN-84).
 - Rank 15 and rank 17 remain blocked as recorded in their entries; rank 17
   conflicts with the current single-workspace model.
 - Import-format work is tracked under the import expansion epic (BEN-2) and
