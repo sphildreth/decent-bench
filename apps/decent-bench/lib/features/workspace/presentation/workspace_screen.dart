@@ -59,9 +59,12 @@ import 'export_results_json_dialog.dart';
 import 'help/help_center_dialog.dart';
 import 'ms_sql_bak_import_dialog.dart';
 import 'log_viewer_dialog.dart';
+import 'export_masking_dialog.dart';
 import 'global_search_dialog.dart';
 import 'preferences_dialog.dart';
 import 'provenance_dialog.dart';
+import 'query_workflow_dialog.dart';
+import 'schema_evolution_dialog.dart';
 import 'table_diff_dialog.dart';
 import 'quality/data_quality_dashboard.dart';
 import 'quality/quality_report_export_dialog.dart';
@@ -2219,6 +2222,65 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
+  Future<void> _showSchemaEvolutionDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => SchemaEvolutionDialog(
+        versions: widget.controller.schemaVersions,
+        current: widget.controller.schema,
+        onRecordVersion: widget.controller.recordSchemaVersion,
+        onOpenSql: (sql) {
+          widget.controller.createTab(sql: sql);
+          Navigator.of(context).pop();
+        },
+      ),
+    );
+  }
+
+  Future<void> _showQueryWorkflowDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => QueryWorkflowDialog(
+        library: widget.controller.workflowLibrary,
+        activeTab: widget.controller.activeTab,
+        onSave: (workflow) async {
+          await widget.controller.saveWorkflow(workflow);
+        },
+        onDelete: (workflow) => widget.controller.deleteWorkflow(workflow.id),
+        onReplay: widget.controller.replayWorkflow,
+        onCancelReplay: () async => widget.controller.cancelWorkflowReplay(),
+        replayProgress: widget.controller.workflowReplayProgress,
+        onClose: () => Navigator.of(context).pop(),
+      ),
+    );
+  }
+
+  Future<void> _showExportMaskingDialog() async {
+    final tab = widget.controller.activeTab;
+    final columns = resolveResultsColumns(
+      tab,
+      usePlaceholderContent: _usePlaceholderContent(widget.controller),
+    );
+    if (columns.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Run a row-producing query before configuring masking.',
+          ),
+        ),
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (context) => ExportMaskingDialog(
+        initialRules: widget.controller.exportMaskingRules,
+        columns: columns,
+        onSave: widget.controller.setExportMaskingRules,
+      ),
+    );
+  }
+
   Future<void> _showGlobalSearchDialog() async {
     final service = DatabaseSearchService(
       gateway: BridgeDatabaseSearchGateway(widget.controller.queryGateway),
@@ -2281,6 +2343,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           '${plan.computedColumns.length} computed column(s)',
         if (plan.columnOrder.isNotEmpty) 'column reordering',
         if (plan.deduplication != null) 'deduplication',
+        if (plan.maskingRuleSet != null && !plan.maskingRuleSet!.isEmpty)
+          'masked ${plan.maskingRuleSet!.rules.map((rule) => '${rule.column} (${rule.kind.name})').join(', ')}',
       ];
       summary.add('${table.targetName}: ${items.join(', ')}');
     }
@@ -3790,6 +3854,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           enabled: controller.hasOpenDatabase,
         ),
         command(
+          id: 'tools_schema_evolution',
+          label: 'Schema Evolution...',
+          icon: Icons.account_tree_outlined,
+          onInvoke: _showSchemaEvolutionDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_query_workflows',
+          label: 'Query Workflows...',
+          icon: Icons.playlist_play_outlined,
+          onInvoke: _showQueryWorkflowDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
+          id: 'tools_export_masking',
+          label: 'Export Masking...',
+          icon: Icons.security_outlined,
+          onInvoke: _showExportMaskingDialog,
+          enabled: controller.hasOpenDatabase,
+        ),
+        command(
           id: 'tools_global_search',
           label: 'Search Database...',
           icon: Icons.manage_search_outlined,
@@ -4455,6 +4540,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       jsonPretty: jsonPretty,
       jsonIncludeMetadata: jsonIncludeMetadata,
       rowCount: rowCount,
+      maskingRules: controller.exportMaskingRules.isEmpty
+          ? null
+          : controller.exportMaskingRules,
       sourceDatabasePath: controller.databasePath,
       schemaFingerprint: controller.toolingMetadata?.schemaFingerprint,
     );
@@ -4548,6 +4636,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       jsonFormat: recipe.jsonFormat,
       jsonPretty: recipe.jsonPretty,
       jsonIncludeMetadata: recipe.jsonIncludeMetadata,
+      maskingRules: recipe.maskingRules,
     );
     if (!mounted) {
       return;

@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../app/app_metadata.dart';
+import '../../workspace/domain/data_masking.dart';
 import 'import_models.dart';
 import 'import_transforms.dart';
 
@@ -434,6 +435,7 @@ class ExportRecipe {
     this.rowCount,
     this.sourceDatabasePath,
     this.schemaFingerprint,
+    this.maskingRules,
     this.appVersion = kDecentBenchVersion,
   });
 
@@ -459,6 +461,9 @@ class ExportRecipe {
   final int? rowCount;
   final String? sourceDatabasePath;
   final String? schemaFingerprint;
+
+  /// Masking rules captured when the export was recorded.
+  final MaskingRuleSet? maskingRules;
   final String appVersion;
 
   Map<String, Object?> toJson() {
@@ -482,6 +487,8 @@ class ExportRecipe {
       'row_count': rowCount,
       'source_database_path': sourceDatabasePath,
       'schema_fingerprint': schemaFingerprint,
+      if (maskingRules != null && !maskingRules!.isEmpty)
+        'masking_rules': maskingRules!.toJson(),
     };
   }
 
@@ -514,6 +521,13 @@ class ExportRecipe {
       rowCount: (map['row_count'] as num?)?.toInt(),
       sourceDatabasePath: map['source_database_path'] as String?,
       schemaFingerprint: map['schema_fingerprint'] as String?,
+      maskingRules: map['masking_rules'] is Map<Object?, Object?>
+          ? MaskingRuleSet.fromJson(
+              (map['masking_rules']! as Map<Object?, Object?>).map(
+                (key, value) => MapEntry(key.toString(), value),
+              ),
+            )
+          : null,
       appVersion: map['app_version'] as String? ?? kDecentBenchVersion,
     );
   }

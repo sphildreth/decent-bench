@@ -71,6 +71,10 @@ Current import profile fields:
 - `delimiter`: optional delimiter string for delimited imports
 - `native_type_mappings`: object mapping column names to DecentDB target types
 - `table_targets`: object mapping source object names to target table names
+- `write_mode`: optional `create` (default), `append`, `replace`, `ignore`, or
+  `upsert`
+- `upsert_key_columns`: optional list of target column names used by
+  `ignore`/`upsert`
 
 The headless runner validates this profile, reports the profile name, and
 applies:
@@ -78,7 +82,11 @@ applies:
 - `header_row` and `delimiter` to the generic import options;
 - `native_type_mappings` to the matching source column target type;
 - `table_targets` to the matching source table target name (`source_name`, the
-  file stem, `source_id`, in that order).
+  file stem, `source_id`, in that order);
+- `write_mode`/`upsert_key_columns` to the request's incremental write mode.
+  `append` requires the target file to exist; `replace` drops and recreates the
+  selected tables; `ignore` skips existing keys; `upsert` updates them (and
+  requires `upsert_key_columns`).
 
 `source_format` is informational in v1 (detection still decides the format).
 Names that do not match a source table or column produce a warning on stderr.

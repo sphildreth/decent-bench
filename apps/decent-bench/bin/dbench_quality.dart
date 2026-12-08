@@ -18,6 +18,7 @@ Future<void> main(List<String> args) async {
       exit(cliDecision.exitCode);
     case StartupCliBehavior.runHeadlessImport:
     case StartupCliBehavior.runHeadlessQuery:
+    case StartupCliBehavior.runHeadlessContract:
     case StartupCliBehavior.launchApp:
       stderr.writeln(
         'The quality helper only supports `dbench quality` flags, `--help`, and `--version`.',

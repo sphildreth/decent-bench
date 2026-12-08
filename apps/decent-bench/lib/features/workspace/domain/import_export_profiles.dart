@@ -68,6 +68,8 @@ class ImportPlanProfile {
     this.delimiter,
     this.nativeTypeMappings = const <String, String>{},
     this.tableTargets = const <String, String>{},
+    this.writeMode,
+    this.upsertKeyColumns = const <String>[],
   });
 
   final String name;
@@ -76,6 +78,8 @@ class ImportPlanProfile {
   final String? delimiter;
   final Map<String, String> nativeTypeMappings;
   final Map<String, String> tableTargets;
+  final String? writeMode;
+  final List<String> upsertKeyColumns;
 
   factory ImportPlanProfile.fromJson(Map<String, Object?> map) {
     return ImportPlanProfile(
@@ -85,6 +89,11 @@ class ImportPlanProfile {
       delimiter: map['delimiter'] as String?,
       nativeTypeMappings: _stringStringMap(map['native_type_mappings']),
       tableTargets: _stringStringMap(map['table_targets']),
+      writeMode: map['write_mode'] as String?,
+      upsertKeyColumns:
+          ((map['upsert_key_columns'] as List?) ?? const <Object?>[])
+              .whereType<String>()
+              .toList(growable: false),
     );
   }
 
@@ -96,6 +105,8 @@ class ImportPlanProfile {
       'delimiter': delimiter,
       'native_type_mappings': nativeTypeMappings,
       'table_targets': tableTargets,
+      'write_mode': writeMode,
+      'upsert_key_columns': upsertKeyColumns,
     };
   }
 }

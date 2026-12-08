@@ -31,12 +31,16 @@ tracker state; use the tracker for execution state. Current position:
 
 - Ranks 1-6 are delivered: recipes/rerun, clipboard import, dry-run sandbox,
   multi-file batch import, diff tools, and headless query/export (ADR-0068 to
-  ADR-0072).
-- Ranks 7-11 are the active Sprint 2026-12-08: results grid power tools
+  ADR-0072). Ranks 7-14 and 18-22 are delivered in Sprint 2026-12-08.
+- Ranks 7-11 were delivered in Sprint 2026-12-08: results grid power tools
   (BEN-60), query parameter sets (BEN-61), import inference/type profiles
   (BEN-62), provenance/audit metadata (BEN-63), and global database search
   (BEN-64).
-- Ranks 12-14 are tracked as BEN-65, BEN-66, and BEN-67 for the next wave.
+- Ranks 12-14 and 18-20 were delivered in the same sprint: schema evolution
+  (BEN-65), query workflows (BEN-66), import masking (BEN-67), incremental
+  import modes (BEN-71), advanced transforms/presets (BEN-72), and query
+  contract tests (BEN-73). Rank 22 export masking (BEN-75) was delivered with
+  the same masking rule set.
 - Rank 15 and rank 17 remain blocked as recorded in their entries; rank 17
   conflicts with the current single-workspace model.
 - Import-format work is tracked under the import expansion epic (BEN-2) and

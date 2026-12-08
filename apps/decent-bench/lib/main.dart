@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app/app.dart';
+import 'app/headless_contract_runner.dart';
 import 'app/headless_import_runner.dart';
 import 'app/headless_quality_runner.dart';
 import 'app/headless_query_runner.dart';
@@ -41,6 +42,9 @@ Future<void> main(List<String> args) async {
     case StartupCliBehavior.runHeadlessQuery:
       _installEngineVersionMismatchGuard();
       exit(await runHeadlessQueryCli(cliDecision.headlessQueryOptions!));
+    case StartupCliBehavior.runHeadlessContract:
+      _installEngineVersionMismatchGuard();
+      exit(await runHeadlessContractCli(cliDecision.headlessContractOptions!));
     case StartupCliBehavior.printHelp:
     case StartupCliBehavior.printVersion:
       stdout.writeln(cliDecision.output ?? '');

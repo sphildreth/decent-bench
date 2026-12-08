@@ -1,6 +1,7 @@
 import 'package:decent_bench/features/import/domain/import_models.dart';
 import 'package:decent_bench/features/import/domain/import_transform_application.dart';
 import 'package:decent_bench/features/import/domain/import_transforms.dart';
+import 'package:decent_bench/features/workspace/domain/data_masking.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -173,6 +174,71 @@ void main() {
       expect(restored.transformPlan.rowFilters.single.columnName, 'status');
       expect(restored.transformPlan.rowFilters.single.value, 'active');
       expect(restored.transformPlan.deduplication!.keyColumns, <String>['id']);
+    });
+
+    test('masks values after computed columns and preserves nulls', () {
+      final source = MaterializedImportTableData(
+        sourceId: 'people',
+        sourceName: 'People',
+        suggestedTargetName: 'people',
+        rows: const <Map<String, Object?>>[
+          <String, Object?>{
+            'first': 'Ada',
+            'last': 'Lovelace',
+            'status': null,
+            'score': '10',
+          },
+          <String, Object?>{
+            'first': 'Grace',
+            'last': 'Hopper',
+            'status': 'keep',
+            'score': '7',
+          },
+        ],
+      );
+      final plan = ImportTransformPlan(
+        maskingRuleSet: const MaskingRuleSet(
+          rules: <MaskingRule>[
+            MaskingRule(
+              column: 'first',
+              kind: MaskingKind.partial,
+              options: MaskingOptions(keepPrefix: 1),
+            ),
+            MaskingRule(column: 'status', kind: MaskingKind.redact),
+          ],
+        ),
+      );
+
+      final transformed = applyImportTransformPlan(
+        source: source,
+        draft: _draft(transformPlan: plan),
+      );
+
+      expect(transformed.rows[0]['first'], 'A**');
+      expect(transformed.rows[1]['first'], 'G****');
+      expect(transformed.rows[0]['status'], isNull);
+      expect(transformed.rows[1]['status'], '***');
+      expect(transformed.warnings.single, contains('masked'));
+      expect(transformed.warnings.single, contains('first'));
+    });
+
+    test('masking rules survive transform plan serialization', () {
+      final plan = ImportTransformPlan(
+        maskingRuleSet: const MaskingRuleSet(
+          rules: <MaskingRule>[
+            MaskingRule(
+              column: 'email',
+              kind: MaskingKind.hash,
+              options: MaskingOptions(salt: 's3cret'),
+            ),
+          ],
+        ),
+      );
+      final decoded = ImportTransformPlan.fromMap(plan.toMap());
+      expect(decoded.maskingRuleSet, isNotNull);
+      expect(decoded.maskingRuleSet!.rules.single.column, 'email');
+      expect(decoded.maskingRuleSet!.rules.single.kind, MaskingKind.hash);
+      expect(decoded.maskingRuleSet!.rules.single.options.salt, 's3cret');
     });
   });
 }

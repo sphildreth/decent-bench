@@ -1,3 +1,4 @@
+import '../../workspace/domain/data_masking.dart';
 import 'import_models.dart';
 import 'import_transforms.dart';
 
@@ -96,6 +97,23 @@ TransformedImportTable applyImportTransformPlan({
         '${draft.targetName}: deduplicated $dropped row${dropped == 1 ? '' : 's'} by ${deduplication.keyColumns.join(", ")}.',
       );
     }
+  }
+
+  final maskingRules = plan.maskingRuleSet;
+  if (maskingRules != null && !maskingRules.isEmpty) {
+    final audit = describeMasking(
+      maskingRules,
+      columns.map((column) => column.targetName),
+    );
+    if (audit.isNotEmpty) {
+      warnings.add(
+        '${draft.targetName}: masked '
+        '${audit.map((entry) => '${entry.column} (${entry.kind.name})').join(', ')}.',
+      );
+    }
+    rows = <Map<String, Object?>>[
+      for (final row in rows) applyMaskingRuleSet(maskingRules, row),
+    ];
   }
 
   if (plan.columnOrder.isNotEmpty) {

@@ -351,15 +351,19 @@ Future<HeadlessImportCliReport> _runGenericHeadlessImport({
     silent: silent,
   );
 
+  final writeMode = _parseWriteMode(plannedImport?.writeMode);
+  final incremental = writeMode != GenericImportWriteMode.create;
   final request = GenericImportRequest(
     jobId: _createHeadlessJobId('generic'),
     sourcePath: source.resolvedSourcePath,
     targetPath: targetPath,
-    importIntoExistingTarget: false,
-    replaceExistingTarget: true,
+    importIntoExistingTarget: incremental,
+    replaceExistingTarget: !incremental,
     formatKey: source.format.key,
     options: options,
     tables: tables,
+    writeMode: writeMode,
+    upsertKeyColumns: plannedImport?.upsertKeyColumns ?? const <String>[],
   );
   final summary = await _consumeGenericImport(
     executionService.execute(request: request),
@@ -430,6 +434,16 @@ List<ImportTableDraft> _applyImportPlanToTables(
         ],
       ),
   ];
+}
+
+GenericImportWriteMode _parseWriteMode(String? raw) {
+  final normalized = (raw ?? '').trim().toLowerCase();
+  for (final mode in GenericImportWriteMode.values) {
+    if (mode.name == normalized) {
+      return mode;
+    }
+  }
+  return GenericImportWriteMode.create;
 }
 
 String _applyPlannedTargetName(ImportTableDraft table, ImportPlanProfile plan) {

@@ -365,6 +365,108 @@ void main() async {
     }
   });
 
+  group('incremental import modes', () {
+    test(
+      'append, ignore, and upsert change row counts as declared',
+      skip: skipReason,
+      timeout: const Timeout(Duration(minutes: 2)),
+      () async {
+        final resolved = await _resolveFixtureSource(
+          relativePath: 'test-data/text_separated_values/customers_basic.csv',
+          formatKey: ImportFormatKey.csv,
+          extractWrappedSource: false,
+          detectionService: detectionService,
+        );
+        final target = p.join(
+          suiteTempDir.path,
+          'incremental-${DateTime.now().microsecondsSinceEpoch}.ddb',
+        );
+        addTearDown(() {
+          for (final suffix in <String>['', '-wal', '-shm']) {
+            final file = File('$target$suffix');
+            if (file.existsSync()) {
+              file.deleteSync();
+            }
+          }
+        });
+
+        final format = registry.forKey(ImportFormatKey.csv);
+        final options = defaultGenericImportOptionsFor(ImportFormatKey.csv);
+        final inspection = await previewService.inspect(
+          sourcePath: resolved.sourcePath,
+          format: format,
+          options: options,
+        );
+        final table = inspection.tables.first;
+        final rowCount = table.rowCount;
+        final keyColumn = table.columns.first.targetName;
+
+        Future<GenericImportSummary> run(
+          GenericImportWriteMode mode, {
+          bool existing = true,
+          List<String> keys = const <String>[],
+        }) async {
+          final request = GenericImportRequest(
+            jobId:
+                'incremental-${mode.name}-${DateTime.now().microsecondsSinceEpoch}',
+            sourcePath: resolved.sourcePath,
+            targetPath: target,
+            importIntoExistingTarget: existing,
+            replaceExistingTarget: false,
+            formatKey: ImportFormatKey.csv,
+            options: options,
+            tables: inspection.tables,
+            writeMode: mode,
+            upsertKeyColumns: keys,
+          );
+          GenericImportUpdate? terminal;
+          await for (final update in executionService.execute(
+            request: request,
+          )) {
+            terminal = update;
+          }
+          final summary = terminal?.summary;
+          if (summary == null) {
+            fail(
+              'Import ${mode.name} produced no summary '
+              '(kind=${terminal?.kind}, message=${terminal?.message}).',
+            );
+          }
+          return summary;
+        }
+
+        final created = await run(
+          GenericImportWriteMode.create,
+          existing: false,
+        );
+        expect(created.rowsCopiedByTable[table.targetName], rowCount);
+
+        final appended = await run(GenericImportWriteMode.append);
+        expect(appended.rowsCopiedByTable[table.targetName], rowCount);
+        expect(appended.updatedByTable, isEmpty);
+
+        final ignored = await run(
+          GenericImportWriteMode.ignore,
+          keys: <String>[keyColumn],
+        );
+        expect(ignored.skippedByTable[table.targetName], rowCount);
+
+        final upserted = await run(
+          GenericImportWriteMode.upsert,
+          keys: <String>[keyColumn],
+        );
+        expect(upserted.updatedByTable[table.targetName], rowCount);
+
+        await bridge.openDatabase(target);
+        final rows = await _queryAllRows(
+          bridge,
+          'SELECT COUNT(*) AS total FROM ${_quoteIdentifier(table.targetName)}',
+        );
+        expect(rows.single['total'], rowCount * 2);
+      },
+    );
+  });
+
   group('generic inspection-only fixtures', () {
     for (final fixture in genericInspectionFixtures) {
       test(

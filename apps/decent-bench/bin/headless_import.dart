@@ -17,6 +17,11 @@ Future<void> main(List<String> args) async {
       exit(2);
     case StartupCliBehavior.runHeadlessQuery:
       exit(await runHeadlessQueryCli(cliDecision.headlessQueryOptions!));
+    case StartupCliBehavior.runHeadlessContract:
+      stderr.writeln(
+        'The headless helper does not run contract suites. Use `dbench contract`.',
+      );
+      exit(2);
     case StartupCliBehavior.printHelp:
     case StartupCliBehavior.printVersion:
       stdout.writeln(cliDecision.output ?? '');

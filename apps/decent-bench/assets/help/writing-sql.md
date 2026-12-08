@@ -51,6 +51,16 @@ LIMIT 100;
 
 Add filters before removing the limit.
 
+## Query workflows
+
+Use **Tools > Query Workflows...** to record a sequence of queries as a named
+workflow. Each step stores only the SQL, its parameter values, and the tab
+title. Recording a step never captures credentials or unrelated editor content.
+
+Replay runs the steps sequentially with per-step progress, a Stop button
+between steps, and a clear failing-step message. A failure stops the run. The
+workflow library lives beside the workspace state, so it follows the database.
+
 ## Provenance and audit
 
 Use **Tools > Provenance & Audit...** to review what touched the open

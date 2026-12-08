@@ -28,6 +28,18 @@ File destinations reuse the same writers as the GUI. `--out -` (the default)
 streams paged rows to stdout. `--limit` caps the row count. Excel requires a
 file destination. See the in-app CLI help or `dbench query --help`.
 
+## Mask export data
+
+Use **Tools > Export Masking...** to declare masking rules for the active
+result columns. The rules apply to every CSV, JSON, Excel, and recipe-rerun
+export in the workspace until changed, and the export status plus provenance
+record names the masked columns.
+
+Kinds are redact, hash (with optional salt), pseudonymize, partial, email,
+name, and phone. Masking is irreversible and runs inside the export query, so
+paged exports stay streaming and `NULL` stays `NULL`. A masked export is not a
+substitute for access control; it is for sharing a reduced dataset.
+
 ## Export a table
 
 Use table export when you want data from one table without writing a custom query. If you need filtering, sorting, joins, or renamed columns, write a query first and export the results instead.

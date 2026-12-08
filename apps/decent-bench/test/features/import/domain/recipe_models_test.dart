@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:decent_bench/features/import/domain/import_models.dart';
 import 'package:decent_bench/features/import/domain/import_transforms.dart';
 import 'package:decent_bench/features/import/domain/recipe_models.dart';
+import 'package:decent_bench/features/workspace/domain/data_masking.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -168,9 +169,20 @@ void main() {
         sql: 'SELECT * FROM sales',
         params: const <Object?>[1, 'x'],
         jsonPretty: true,
+        maskingRules: const MaskingRuleSet(
+          rules: <MaskingRule>[
+            MaskingRule(
+              column: 'email',
+              kind: MaskingKind.hash,
+              options: MaskingOptions(salt: 's3cret'),
+            ),
+          ],
+        ),
       );
       final restored = ExportRecipe.fromJson(recipe.toJson());
       expect(restored.jsonFormat, 'ndjson');
+      expect(restored.maskingRules!.rules.single.column, 'email');
+      expect(restored.maskingRules!.rules.single.kind, MaskingKind.hash);
       expect(restored.params, <Object?>[1, 'x']);
       expect(restored.destinationPath, '/tmp/sales.ndjson');
       expect(restored.validate(), isEmpty);

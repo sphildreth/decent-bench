@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../workspace/domain/data_masking.dart';
+
 enum ImportDefaultApplyMode { whenNull, whenNullOrEmpty, always }
 
 enum ImportDeduplicationKeep { first, last }
@@ -25,6 +27,7 @@ class ImportTransformPlan {
     this.computedColumns = const <ImportComputedColumnTransform>[],
     this.columnOrder = const <String>[],
     this.deduplication,
+    this.maskingRuleSet,
   });
 
   final List<ImportRowFilterTransform> rowFilters;
@@ -32,13 +35,15 @@ class ImportTransformPlan {
   final List<ImportComputedColumnTransform> computedColumns;
   final List<String> columnOrder;
   final ImportDeduplicationTransform? deduplication;
+  final MaskingRuleSet? maskingRuleSet;
 
   bool get isEmpty =>
       rowFilters.isEmpty &&
       defaultValues.isEmpty &&
       computedColumns.isEmpty &&
       columnOrder.isEmpty &&
-      deduplication == null;
+      deduplication == null &&
+      (maskingRuleSet == null || maskingRuleSet!.isEmpty);
 
   Map<String, Object?> toMap() {
     return <String, Object?>{
@@ -53,17 +58,19 @@ class ImportTransformPlan {
       ],
       'columnOrder': columnOrder,
       'deduplication': deduplication?.toMap(),
+      if (maskingRuleSet != null && !maskingRuleSet!.isEmpty)
+        'maskingRules': maskingRuleSet!.toJson(),
     };
   }
 
   factory ImportTransformPlan.fromMap(Map<String, Object?> map) {
     return ImportTransformPlan(
-      rowFilters: _listOfMaps(
-        map['rowFilters'] ?? map['row_filters'],
-      ).map(ImportRowFilterTransform.fromMap).toList(growable: false),
-      defaultValues: _listOfMaps(
-        map['defaultValues'] ?? map['default_values'],
-      ).map(ImportDefaultValueTransform.fromMap).toList(growable: false),
+      rowFilters: _listOfMaps(map['rowFilters'] ?? map['row_filters'])
+          .map(ImportRowFilterTransform.fromMap)
+          .toList(growable: false),
+      defaultValues: _listOfMaps(map['defaultValues'] ?? map['default_values'])
+          .map(ImportDefaultValueTransform.fromMap)
+          .toList(growable: false),
       computedColumns: _listOfMaps(
         map['computedColumns'] ?? map['computed_columns'],
       ).map(ImportComputedColumnTransform.fromMap).toList(growable: false),
@@ -76,6 +83,12 @@ class ImportTransformPlan {
           ? null
           : ImportDeduplicationTransform.fromMap(
               _optionalMap(map['deduplication'])!,
+            ),
+      maskingRuleSet:
+          _optionalMap(map['maskingRules'] ?? map['masking_rules']) == null
+          ? null
+          : MaskingRuleSet.fromJson(
+              _optionalMap(map['maskingRules'] ?? map['masking_rules'])!,
             ),
     );
   }
@@ -286,9 +299,9 @@ class ImportExpression {
       'column' => ImportExpression.column(map['name'] as String? ?? ''),
       'call' => ImportExpression.call(
         (map['name'] as String? ?? '').trim(),
-        _listOfMaps(
-          map['arguments'],
-        ).map(ImportExpression.fromMap).toList(growable: false),
+        _listOfMaps(map['arguments'])
+            .map(ImportExpression.fromMap)
+            .toList(growable: false),
       ),
       _ => throw FormatException('Unsupported import expression kind: $kind.'),
     };
@@ -390,6 +403,73 @@ class ImportExpression {
       case 'totext':
       case 'to_text':
         return arg(0)?.toString();
+      case 'length':
+        return arg(0)?.toString().length;
+      case 'contains':
+        return arg(0) != null &&
+            arg(1) != null &&
+            arg(0).toString().contains(arg(1).toString());
+      case 'startswith':
+      case 'starts_with':
+        return arg(0) != null &&
+            arg(1) != null &&
+            arg(0).toString().startsWith(arg(1).toString());
+      case 'endswith':
+      case 'ends_with':
+        return arg(0) != null &&
+            arg(1) != null &&
+            arg(0).toString().endsWith(arg(1).toString());
+      case 'regexextract':
+      case 'regex_extract':
+        return _regexExtract(
+          arg(0),
+          arg(1),
+          _asInt(arg(2)),
+          warnings: warnings,
+          outputColumn: outputColumn,
+        );
+      case 'regexreplace':
+      case 'regex_replace':
+        return _regexReplace(
+          arg(0),
+          arg(1),
+          arg(2),
+          warnings: warnings,
+          outputColumn: outputColumn,
+        );
+      case 'splitpart':
+      case 'split_part':
+        return _splitPart(
+          arg(0),
+          arg(1),
+          _asInt(arg(2)),
+          warnings: warnings,
+          outputColumn: outputColumn,
+        );
+      case 'join':
+        final separator = arg(0)?.toString() ?? '';
+        return <String>[
+          for (var index = 1; index < values.length; index++)
+            if (values[index] != null) '${values[index]}',
+        ].join(separator);
+      case 'lookup':
+        return _lookup(values);
+      case 'mapvalue':
+      case 'map_value':
+        return _mapValue(
+          arg(0),
+          arg(1),
+          warnings: warnings,
+          outputColumn: outputColumn,
+        );
+      case 'dateparse':
+      case 'date_parse':
+        return _dateParse(
+          arg(0),
+          arg(1)?.toString(),
+          warnings: warnings,
+          outputColumn: outputColumn,
+        );
       case 'if':
       case 'case':
         return _truthy(arg(0)) ? arg(1) : arg(2);
@@ -427,6 +507,211 @@ class ImportExpression {
         throw FormatException('Unsupported import expression call: $name.');
     }
   }
+}
+
+Object? _regexExtract(
+  Object? value,
+  Object? pattern,
+  int? group, {
+  List<String>? warnings,
+  String? outputColumn,
+}) {
+  if (value == null || pattern == null) {
+    return null;
+  }
+  try {
+    final match = RegExp(pattern.toString()).firstMatch(value.toString());
+    if (match == null) {
+      return null;
+    }
+    final index = group ?? 0;
+    if (index < 0 || index > match.groupCount) {
+      warnings?.add(
+        _warning(outputColumn, 'regex group $index is out of range'),
+      );
+      return null;
+    }
+    return match.group(index);
+  } on FormatException {
+    warnings?.add(_warning(outputColumn, 'invalid regular expression'));
+    return null;
+  }
+}
+
+Object? _regexReplace(
+  Object? value,
+  Object? pattern,
+  Object? replacement, {
+  List<String>? warnings,
+  String? outputColumn,
+}) {
+  if (value == null || pattern == null) {
+    return null;
+  }
+  try {
+    return value.toString().replaceAll(
+      RegExp(pattern.toString()),
+      replacement?.toString() ?? '',
+    );
+  } on FormatException {
+    warnings?.add(_warning(outputColumn, 'invalid regular expression'));
+    return null;
+  }
+}
+
+Object? _splitPart(
+  Object? value,
+  Object? delimiter,
+  int? index, {
+  List<String>? warnings,
+  String? outputColumn,
+}) {
+  if (value == null) {
+    return null;
+  }
+  if (index == null || index == 0) {
+    warnings?.add(_warning(outputColumn, 'splitpart index must be non-zero'));
+    return null;
+  }
+  final parts = value.toString().split(delimiter?.toString() ?? '');
+  final resolved = index > 0 ? index - 1 : parts.length + index;
+  if (resolved < 0 || resolved >= parts.length) {
+    return null;
+  }
+  return parts[resolved];
+}
+
+Object? _lookup(List<Object?> values) {
+  if (values.length < 2) {
+    return null;
+  }
+  final key = values.first;
+  final hasDefault = (values.length - 1).isOdd;
+  final pairEnd = hasDefault ? values.length - 1 : values.length;
+  for (var index = 1; index + 1 < pairEnd; index += 2) {
+    if (_valuesEqual(values[index], key)) {
+      return values[index + 1];
+    }
+  }
+  return hasDefault ? values.last : null;
+}
+
+Object? _mapValue(
+  Object? value,
+  Object? mapping, {
+  List<String>? warnings,
+  String? outputColumn,
+}) {
+  if (value == null) {
+    return null;
+  }
+  final raw = mapping?.toString().trim() ?? '';
+  if (raw.isEmpty) {
+    return value;
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      final mapped = decoded[value.toString()] ?? decoded['$value'];
+      return mapped ?? value;
+    }
+    warnings?.add(_warning(outputColumn, 'mapvalue expects a JSON object'));
+    return value;
+  } on FormatException {
+    warnings?.add(_warning(outputColumn, 'mapvalue expects valid JSON'));
+    return value;
+  }
+}
+
+Object? _dateParse(
+  Object? value,
+  String? preset, {
+  List<String>? warnings,
+  String? outputColumn,
+}) {
+  if (value == null) {
+    return null;
+  }
+  if (value is DateTime) {
+    return value.toUtc().toIso8601String();
+  }
+  final normalized = (preset ?? 'auto').trim().toLowerCase();
+  final text = value.toString().trim();
+  if (text.isEmpty) {
+    return null;
+  }
+  DateTime? parsed;
+  switch (normalized) {
+    case 'iso':
+    case 'iso8601':
+    case 'auto':
+      parsed = DateTime.tryParse(text);
+      if (parsed == null && normalized != 'auto') {
+        warnings?.add(
+          _warning(outputColumn, 'could not parse ISO date `$text`'),
+        );
+        return null;
+      }
+    case 'us':
+      parsed = _parseSlashDate(text, usFirst: true);
+    case 'eu':
+      parsed = _parseSlashDate(text, usFirst: false);
+    case 'unix':
+    case 'epoch':
+      final seconds = int.tryParse(text);
+      if (seconds != null) {
+        parsed = DateTime.fromMillisecondsSinceEpoch(
+          seconds * 1000,
+          isUtc: true,
+        );
+      }
+    case 'epochmillis':
+    case 'epoch_millis':
+      final millis = int.tryParse(text);
+      if (millis != null) {
+        parsed = DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true);
+      }
+    default:
+      warnings?.add(
+        _warning(outputColumn, 'unknown date preset `$normalized`'),
+      );
+      return null;
+  }
+  if (parsed == null && normalized == 'auto') {
+    parsed =
+        _parseSlashDate(text, usFirst: true) ??
+        _parseSlashDate(text, usFirst: false);
+    if (parsed == null) {
+      final seconds = int.tryParse(text);
+      if (seconds != null) {
+        parsed = DateTime.fromMillisecondsSinceEpoch(
+          seconds * 1000,
+          isUtc: true,
+        );
+      }
+    }
+  }
+  if (parsed == null) {
+    warnings?.add(_warning(outputColumn, 'could not parse date `$text`'));
+    return null;
+  }
+  return parsed.toUtc().toIso8601String();
+}
+
+DateTime? _parseSlashDate(String text, {required bool usFirst}) {
+  final match = RegExp(r'^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$').firstMatch(text);
+  if (match == null) {
+    return null;
+  }
+  final first = int.parse(match.group(1)!);
+  final second = int.parse(match.group(2)!);
+  final year = int.parse(match.group(3)!);
+  final month = usFirst ? first : second;
+  final day = usFirst ? second : first;
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  return DateTime.utc(year, month, day);
 }
 
 bool _matches(Object? left, ImportRowFilterOperator operator, Object? right) {

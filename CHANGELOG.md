@@ -33,6 +33,27 @@ This file records notable project changes. It follows the
 - **Global database search.** **Tools > Search Database...** scans selected
   tables and views in bounded, cancellable batches, streams hits with a row
   preview, and opens a hit as a new query tab. See ADR-0076.
+- **Schema evolution and migrations.** **Tools > Schema Evolution...** records
+  schema versions and generates reviewable migration DDL from a recorded
+  baseline to the current schema. Destructive statements are flagged and
+  unsupported engine changes are warnings. See ADR-0080.
+- **Query workflow recording.** **Tools > Query Workflows...** records a
+  sequence of tabs and replays it sequentially with per-step progress, stop
+  between steps, and failing-step reporting. See ADR-0081.
+- **Incremental imports.** Generic imports can append, replace, ignore
+  duplicates, or upsert into existing tables with explicit key columns and
+  processed/updated/skipped counts. See ADR-0079.
+- **Advanced transforms and presets.** Computed columns support regex
+  extraction/replacement, split/join, lookup, JSON value mapping, and date
+  presets; a full transform plan can be saved and applied as a reusable preset.
+  See ADR-0077.
+- **Masking during import and export.** One masking rule set (redact, hash,
+  pseudonymize, partial, email, name, phone) applies at import time and to
+  query exports; masked columns are shown in the preview, export status, and
+  provenance. See ADR-0078.
+- **Query contract tests.** `dbench contract --database <db> --suite <file>`
+  runs column/type/row/sample/performance assertions and emits machine-readable
+  JSON for CI. See ADR-0082.
 
 - **Import and export recipes.** Successful generic imports and query exports
   now save a per-workspace recipe; `Import > Re-run Last Import` and

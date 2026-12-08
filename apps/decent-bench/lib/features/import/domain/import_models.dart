@@ -554,6 +554,8 @@ class MaterializedImportSource {
   final String? explanation;
 }
 
+enum GenericImportWriteMode { create, append, replace, ignore, upsert }
+
 class GenericImportRequest {
   const GenericImportRequest({
     required this.jobId,
@@ -564,6 +566,8 @@ class GenericImportRequest {
     required this.formatKey,
     required this.options,
     required this.tables,
+    this.writeMode = GenericImportWriteMode.create,
+    this.upsertKeyColumns = const <String>[],
   });
 
   final String jobId;
@@ -574,6 +578,22 @@ class GenericImportRequest {
   final ImportFormatKey formatKey;
   final GenericImportOptions options;
   final List<ImportTableDraft> tables;
+
+  /// How rows are written when the target table already exists.
+  ///
+  /// `create` keeps the original behavior (a colliding table is an error);
+  /// `replace` drops and recreates the table; `append` inserts every row;
+  /// `ignore` skips rows whose key already exists; `upsert` updates them.
+  final GenericImportWriteMode writeMode;
+
+  /// Explicit key columns for `ignore`/`upsert`, matched by target name.
+  final List<String> upsertKeyColumns;
+
+  bool get isIncremental =>
+      writeMode == GenericImportWriteMode.append ||
+      writeMode == GenericImportWriteMode.replace ||
+      writeMode == GenericImportWriteMode.ignore ||
+      writeMode == GenericImportWriteMode.upsert;
 
   List<ImportTableDraft> get selectedTables =>
       tables.where((table) => table.selected).toList(growable: false);
@@ -587,6 +607,8 @@ class GenericImportRequest {
       'replaceExistingTarget': replaceExistingTarget,
       'formatKey': formatKey.name,
       'options': options.toMap(),
+      'writeMode': writeMode.name,
+      'upsertKeyColumns': upsertKeyColumns,
       'tables': <Map<String, Object?>>[
         for (final table in tables) table.toMap(),
       ],
@@ -606,6 +628,15 @@ class GenericImportRequest {
           (key, value) => MapEntry(key as String, value),
         ),
       ),
+      writeMode:
+          GenericImportWriteMode.values
+              .where((mode) => mode.name == (map['writeMode'] as String?))
+              .firstOrNull ??
+          GenericImportWriteMode.create,
+      upsertKeyColumns:
+          ((map['upsertKeyColumns'] as List?) ?? const <Object?>[])
+              .whereType<String>()
+              .toList(growable: false),
       tables: ((map['tables'] as List?) ?? const <Object?>[])
           .cast<Map<Object?, Object?>>()
           .map(
@@ -675,6 +706,8 @@ class GenericImportSummary {
     required this.importedTables,
     required this.rowsCopiedByTable,
     required this.warnings,
+    this.updatedByTable = const <String, int>{},
+    this.skippedByTable = const <String, int>{},
     required this.statusMessage,
     required this.rolledBack,
   });
@@ -685,6 +718,8 @@ class GenericImportSummary {
   final String formatLabel;
   final List<String> importedTables;
   final Map<String, int> rowsCopiedByTable;
+  final Map<String, int> updatedByTable;
+  final Map<String, int> skippedByTable;
   final List<String> warnings;
   final String statusMessage;
   final bool rolledBack;
@@ -700,6 +735,8 @@ class GenericImportSummary {
       'formatLabel': formatLabel,
       'importedTables': importedTables,
       'rowsCopiedByTable': rowsCopiedByTable,
+      'updatedByTable': updatedByTable,
+      'skippedByTable': skippedByTable,
       'warnings': warnings,
       'statusMessage': statusMessage,
       'rolledBack': rolledBack,
@@ -717,6 +754,14 @@ class GenericImportSummary {
       rowsCopiedByTable:
           ((map['rowsCopiedByTable'] as Map?) ?? const <Object?, Object?>{})
               .map((key, value) => MapEntry(key as String, value as int)),
+      updatedByTable:
+          ((map['updatedByTable'] as Map?) ?? const <Object?, Object?>{}).map(
+            (key, value) => MapEntry(key as String, value as int),
+          ),
+      skippedByTable:
+          ((map['skippedByTable'] as Map?) ?? const <Object?, Object?>{}).map(
+            (key, value) => MapEntry(key as String, value as int),
+          ),
       warnings: ((map['warnings'] as List?) ?? const <Object?>[])
           .cast<String>(),
       statusMessage: map['statusMessage']! as String,

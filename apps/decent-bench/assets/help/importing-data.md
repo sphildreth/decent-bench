@@ -173,6 +173,48 @@ the normal preview and confirmation.
 
 Choose clear names up front. It makes later SQL easier to write and easier to understand.
 
+## Incremental imports
+
+When the target already contains the table, the wizard's **Use Existing**
+target step offers a write mode:
+
+- **Append** inserts every row.
+- **Replace** drops and recreates the selected tables. This is destructive.
+- **Ignore duplicates** skips rows whose key already exists.
+- **Upsert** updates rows with an existing key and inserts the rest.
+
+Upsert requires explicit key columns (comma separated). Ignore uses them when
+provided. The summary reports processed, updated, and skipped counts per table,
+and the preview still runs before anything is written. Use **Dry Run** first
+when trying a new key.
+
+## Advanced transforms and presets
+
+The **Transforms** button on the import wizard opens the transform editor:
+
+- **Row filters** drop rows and report how many were filtered.
+- **Default values** fill null/empty cells before computed columns.
+- **Computed columns** accept expressions such as
+  `regexextract(email, "([a-z]+)@", 1)`, `splitpart(region, "-", 2)`,
+  `lookup(code, "us", "United States", "unknown")`,
+  `mapvalue(status, "{\"A\":\"Active\"}")`, and
+  `dateparse(created, "us")`.
+- **Deduplication** keeps the first or last row per key combination.
+- **Masking** rules are described below.
+
+**Save as preset** stores the whole plan for reuse with the next file that has
+the same columns. Presets are stored once per user in
+`<config>/transform-presets.json`.
+
+## Masking during import
+
+Add a masking rule per column in the transform editor to redact, hash,
+pseudonymize, partially mask, or mask an email/name/phone value. Masking runs
+after computed columns and before the rows are written, so a copied value cannot
+leak the source. It is irreversible, is shown in the preview warnings, and is
+summarized in provenance. A hash uses a salt when provided and is deterministic
+for correlation, not encryption.
+
 ## After import
 
 Open the **Quality** tab or use **Tools > Data Quality Dashboard** to profile

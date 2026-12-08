@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'data_masking.dart';
 import 'workspace_models.dart';
 
 class WorkspaceTabDraft {
@@ -89,15 +90,17 @@ class PersistedWorkspaceState {
     this.schemaFingerprint,
     this.schemaFingerprintAlgorithm,
     required this.tabs,
+    this.exportMaskingRules = MaskingRuleSet.empty,
   });
 
-  static const int currentSchemaVersion = 3;
+  static const int currentSchemaVersion = 4;
 
   final int schemaVersion;
   final String? activeTabId;
   final String? schemaFingerprint;
   final String? schemaFingerprintAlgorithm;
   final List<WorkspaceTabDraft> tabs;
+  final MaskingRuleSet exportMaskingRules;
 
   factory PersistedWorkspaceState.empty() {
     return const PersistedWorkspaceState(
@@ -116,6 +119,8 @@ class PersistedWorkspaceState {
       'schemaFingerprint': schemaFingerprint,
       'schemaFingerprintAlgorithm': schemaFingerprintAlgorithm,
       'tabs': <Map<String, Object?>>[for (final tab in tabs) tab.toJson()],
+      if (!exportMaskingRules.isEmpty)
+        'exportMaskingRules': exportMaskingRules.toJson(),
     };
   }
 
@@ -140,6 +145,13 @@ class PersistedWorkspaceState {
             ),
           )
           .toList(),
+      exportMaskingRules: map['exportMaskingRules'] is Map<Object?, Object?>
+          ? MaskingRuleSet.fromJson(
+              (map['exportMaskingRules']! as Map<Object?, Object?>).map(
+                (key, value) => MapEntry(key.toString(), value),
+              ),
+            )
+          : MaskingRuleSet.empty,
     );
   }
 }

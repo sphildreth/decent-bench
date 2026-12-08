@@ -384,6 +384,60 @@ See ADR-0070.
   preview for views).
 - See ADR-0076.
 
+### 4.2h Schema evolution and migrations
+
+- `Tools > Schema Evolution...` records the current schema as a version and
+  plans migration DDL from a recorded baseline to the current schema.
+- Plans are review-only: copy the SQL or open it in the SQL editor; nothing is
+  applied automatically. Destructive statements are flagged.
+- Unsupported engine changes (PK/FK type changes, CHECK-heavy tables,
+  triggers, unrenderable indexes) are warnings, not emitted SQL.
+- See ADR-0080.
+
+### 4.2i Query workflows
+
+- `Tools > Query Workflows...` records a named, ordered sequence of tab steps
+  (SQL + parameters + title only) and replays it sequentially.
+- Replay shows per-step progress, stops between steps, and stops on the first
+  failure with the failing step named.
+- Workflows live per workspace beside the workspace state.
+- See ADR-0081.
+
+### 4.2j Incremental imports
+
+- Importing into an existing table supports `append`, `replace`, `ignore`, and
+  `upsert`; upsert requires explicit key columns.
+- The summary reports processed, inserted, updated, and skipped rows per table.
+- Replace is destructive and is confirmed by the normal target/preview flow.
+- See ADR-0079.
+
+### 4.2k Advanced transforms and presets
+
+- Computed columns support regex extract/replace, split/join, lookup, JSON
+  value mapping, and date presets, in addition to the base expression
+  functions.
+- A complete transform plan (filters, defaults, computed columns,
+  deduplication, masking) can be saved as a user-level preset.
+- See ADR-0077.
+
+### 4.2l Data masking
+
+- One masking rule set (redact, hash, pseudonymize, partial, email, name,
+  phone) is shared by import and export.
+- Import masking runs after computed columns and before writes; export masking
+  is applied inside the export query.
+- Masking is irreversible, preserves `NULL`, and is reported in the preview,
+  export status, and provenance.
+- See ADR-0078.
+
+### 4.2m Query contract tests
+
+- A versioned suite describes column, type, row-count, sample-value, and
+  elapsed-time assertions for saved SQL.
+- `dbench contract --database <db> --suite <file> [--json]` runs the suite and
+  emits machine-readable results (exit 0 pass, 1 failure, 2 usage/suite error).
+- See ADR-0082.
+
 ### 4.3 SQL editor and results tabs
 
 Each tab owns:

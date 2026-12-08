@@ -237,6 +237,8 @@ class _ProvenanceRecordTile extends StatelessWidget {
           Text('Source hash: ${record.sourceHeaderSha256}'),
         if (record.transforms.isNotEmpty)
           Text('Transforms: ${record.transforms.join('; ')}'),
+        if (record.masking.isNotEmpty)
+          Text('Masking: ${record.masking.join('; ')}'),
         if (record.sql != null)
           SelectableText(
             record.sql!,

@@ -43,6 +43,7 @@ class ProvenanceRecord {
     this.tables = const <ProvenanceTableRecord>[],
     this.warnings = const <String>[],
     this.transforms = const <String>[],
+    this.masking = const <String>[],
     this.sql,
     this.rowsAffected,
   });
@@ -60,6 +61,7 @@ class ProvenanceRecord {
   final List<ProvenanceTableRecord> tables;
   final List<String> warnings;
   final List<String> transforms;
+  final List<String> masking;
   final String? sql;
   final int? rowsAffected;
 
@@ -85,6 +87,7 @@ class ProvenanceRecord {
       ],
       'warnings': warnings,
       'transforms': transforms,
+      'masking': masking,
       'sql': sql,
       'rows_affected': rowsAffected,
     };
@@ -122,6 +125,7 @@ class ProvenanceRecord {
           .cast<String>(),
       transforms: ((map['transforms'] as List?) ?? const <Object?>[])
           .cast<String>(),
+      masking: ((map['masking'] as List?) ?? const <Object?>[]).cast<String>(),
       sql: map['sql'] as String?,
       rowsAffected: (map['rows_affected'] as num?)?.toInt(),
     );

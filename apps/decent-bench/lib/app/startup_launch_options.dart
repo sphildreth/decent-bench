@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'app_metadata.dart';
+import 'headless_contract_runner.dart';
 
 typedef StartupNoticeHandler = Future<void> Function(
   String title,
@@ -103,6 +104,7 @@ enum StartupCliBehavior {
   runHeadlessImport,
   runHeadlessQuality,
   runHeadlessQuery,
+  runHeadlessContract,
   printHelp,
   printVersion,
   printError,
@@ -115,6 +117,7 @@ class StartupCliDecision {
     this.headlessImportOptions,
     this.headlessQualityOptions,
     this.headlessQueryOptions,
+    this.headlessContractOptions,
     this.output,
     this.exitCode = 0,
   });
@@ -146,6 +149,13 @@ class StartupCliDecision {
         headlessQueryOptions: headlessQueryOptions,
       );
 
+  const StartupCliDecision.runHeadlessContract(
+    HeadlessContractCliOptions headlessContractOptions,
+  ) : this._(
+        behavior: StartupCliBehavior.runHeadlessContract,
+        headlessContractOptions: headlessContractOptions,
+      );
+
   const StartupCliDecision.printHelp(String output)
     : this._(behavior: StartupCliBehavior.printHelp, output: output);
 
@@ -164,6 +174,7 @@ class StartupCliDecision {
   final HeadlessImportCliOptions? headlessImportOptions;
   final HeadlessQualityCliOptions? headlessQualityOptions;
   final HeadlessQueryCliOptions? headlessQueryOptions;
+  final HeadlessContractCliOptions? headlessContractOptions;
   final String? output;
   final int exitCode;
 
@@ -190,6 +201,22 @@ StartupCliDecision parseStartupCliDecision(List<String> rawArgs) {
       return StartupCliDecision.printHelp(parsedQuality.output!);
     }
     return StartupCliDecision.runHeadlessQuality(parsedQuality.options!);
+  }
+
+  if (firstCommand == 'contract') {
+    final parsedContract = parseHeadlessContractCliArguments(
+      rawArgs.skipWhile((argument) => argument.trim().isEmpty).skip(1).toList(),
+    );
+    final contractError = parsedContract.errorMessage?.trim();
+    if (contractError != null && contractError.isNotEmpty) {
+      return StartupCliDecision.printError(
+        '$contractError\n\nUse `dbench contract --help` for usage.',
+      );
+    }
+    if (parsedContract.helpText != null) {
+      return StartupCliDecision.printHelp(parsedContract.helpText!);
+    }
+    return StartupCliDecision.runHeadlessContract(parsedContract.options!);
   }
 
   if (firstCommand == 'query') {
@@ -277,6 +304,7 @@ String buildStartupHelpText() {
       '  dbench --import <path>\n'
       '  dbench --in <source-path> --out <target.ddb> [--plan <plan.json>] [--silent]\n'
       '  dbench quality --database <workspace.ddb> --profile <quality-profile.toml> --out <quality-report.json> --format json\n'
+      '  dbench contract --database <workspace.ddb> --suite <tests.json> [--json]\n'
       '\n'
       'Options:\n'
       '  -h, --help\n'

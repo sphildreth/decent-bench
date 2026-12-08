@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -358,6 +359,8 @@ Future<GenericImportSummary> _runGenericImport({
   final database = Database.open(request.targetPath, libraryPath: libraryPath);
   var transactionOpen = false;
   final rowsCopiedByTable = <String, int>{};
+  final updatedByTable = <String, int>{};
+  final skippedByTable = <String, int>{};
   final typeInferenceService = const TypeInferenceService();
 
   try {
@@ -366,19 +369,47 @@ Future<GenericImportSummary> _runGenericImport({
         .map((table) => table.targetName)
         .where(existingTables.contains)
         .toList(growable: false);
-    if (colliding.isNotEmpty) {
+    final writeMode = request.writeMode;
+    if (writeMode == GenericImportWriteMode.create && colliding.isNotEmpty) {
       throw StateError(
         'Target already contains table(s): ${colliding.join(", ")}. Rename them or choose another DecentDB file.',
       );
+    }
+    if (writeMode == GenericImportWriteMode.upsert &&
+        request.upsertKeyColumns.isEmpty) {
+      throw StateError(
+        'Upsert requires explicit key columns. Set the key columns before importing.',
+      );
+    }
+    for (final key in request.upsertKeyColumns) {
+      for (final table in orderedTables) {
+        if (!table.columns.any((column) => column.targetName == key)) {
+          throw StateError(
+            'Upsert key column `$key` is missing from `${table.targetName}`.',
+          );
+        }
+      }
     }
 
     database.begin();
     transactionOpen = true;
 
+    if (writeMode == GenericImportWriteMode.replace) {
+      for (final table in orderedTables.reversed) {
+        if (existingTables.contains(table.targetName)) {
+          _throwIfCancelled(isCancelled);
+          database.execute('DROP TABLE ${_quoteIdentifier(table.targetName)}');
+        }
+      }
+    }
+
     for (var index = 0; index < orderedTables.length; index++) {
       final table = orderedTables[index];
       _throwIfCancelled(isCancelled);
-      database.execute(_buildCreateTableSql(table));
+      final exists = existingTables.contains(table.targetName);
+      if (!exists || writeMode == GenericImportWriteMode.replace) {
+        database.execute(_buildCreateTableSql(table));
+      }
       sendUpdate(
         GenericImportUpdate(
           kind: GenericImportUpdateKind.progress,
@@ -394,7 +425,9 @@ Future<GenericImportSummary> _runGenericImport({
               0,
               (sum, value) => sum + value,
             ),
-            message: 'Created table ${table.targetName}.',
+            message: exists && writeMode != GenericImportWriteMode.replace
+                ? 'Using existing table ${table.targetName}.'
+                : 'Created table ${table.targetName}.',
           ),
         ),
       );
@@ -403,7 +436,7 @@ Future<GenericImportSummary> _runGenericImport({
 
     for (var index = 0; index < orderedTables.length; index++) {
       final table = orderedTables[index];
-      final copied = await _copyTableData(
+      final copyResult = await _copyTableData(
         database: database,
         table: table,
         request: request,
@@ -417,7 +450,13 @@ Future<GenericImportSummary> _runGenericImport({
         isCancelled: isCancelled,
         typeInferenceService: typeInferenceService,
       );
-      rowsCopiedByTable[table.targetName] = copied;
+      rowsCopiedByTable[table.targetName] = copyResult.processed;
+      if (copyResult.updated > 0) {
+        updatedByTable[table.targetName] = copyResult.updated;
+      }
+      if (copyResult.skipped > 0) {
+        skippedByTable[table.targetName] = copyResult.skipped;
+      }
       warnings.addAll(
         table.columns
             .where((column) => column.targetType != column.inferredTargetType)
@@ -448,9 +487,14 @@ Future<GenericImportSummary> _runGenericImport({
           .map((table) => table.targetName)
           .toList(growable: false),
       rowsCopiedByTable: rowsCopiedByTable,
+      updatedByTable: updatedByTable,
+      skippedByTable: skippedByTable,
       warnings: warnings,
       statusMessage:
-          'Imported ${rowsCopiedByTable.values.fold<int>(0, (sum, value) => sum + value)} rows from ${orderedTables.length} table${orderedTables.length == 1 ? '' : 's'}.',
+          'Imported ${rowsCopiedByTable.values.fold<int>(0, (sum, value) => sum + value)} rows '
+          '(${updatedByTable.values.fold<int>(0, (sum, value) => sum + value)} updated, '
+          '${skippedByTable.values.fold<int>(0, (sum, value) => sum + value)} skipped) '
+          'from ${orderedTables.length} table${orderedTables.length == 1 ? '' : 's'}.',
       rolledBack: false,
     );
   } on _GenericImportCancelledSignal {
@@ -468,6 +512,8 @@ Future<GenericImportSummary> _runGenericImport({
       formatLabel: materialized.format.label,
       importedTables: rowsCopiedByTable.keys.toList(growable: false),
       rowsCopiedByTable: rowsCopiedByTable,
+      updatedByTable: updatedByTable,
+      skippedByTable: skippedByTable,
       warnings: warnings,
       statusMessage: 'Import cancelled and rolled back.',
       rolledBack: true,
@@ -508,7 +554,21 @@ bool _canUseTypedBatch(List<ImportColumnDraft> columns) {
   );
 }
 
-Future<int> _copyTableData({
+class _CopyTableResult {
+  const _CopyTableResult({
+    required this.inserted,
+    required this.updated,
+    required this.skipped,
+  });
+
+  final int inserted;
+  final int updated;
+  final int skipped;
+
+  int get processed => inserted + updated + skipped;
+}
+
+Future<_CopyTableResult> _copyTableData({
   required Database database,
   required _ResolvedImportTable table,
   required GenericImportRequest request,
@@ -519,19 +579,51 @@ Future<int> _copyTableData({
   required bool Function() isCancelled,
   required TypeInferenceService typeInferenceService,
 }) async {
-  final placeholders = <String>[
-    for (var index = 0; index < table.columns.length; index++)
-      placeholderForTargetType(table.columns[index].targetType, index + 1),
-  ];
+  final mode = request.writeMode;
+  final keyColumns = request.upsertKeyColumns;
+  final keyMode =
+      (mode == GenericImportWriteMode.ignore ||
+          mode == GenericImportWriteMode.upsert) &&
+      keyColumns.isNotEmpty;
+  final existingKeys = keyMode
+      ? _loadExistingKeys(database, table.targetName, keyColumns)
+      : const <String>{};
   final statement = database.prepare(
-    'INSERT INTO ${_quoteIdentifier(table.targetName)} '
-    '(${table.columns.map((column) => _quoteIdentifier(column.targetName)).join(", ")}) '
-    'VALUES (${placeholders.join(", ")})',
+    _buildInsertSqlForMode(table, mode, keyColumns),
   );
+  final updateStatement = mode == GenericImportWriteMode.upsert && keyMode
+      ? database.prepare(_buildUpdateSqlForMode(table, keyColumns))
+      : null;
 
-  var copied = 0;
+  var inserted = 0;
+  var updated = 0;
+  var skipped = 0;
+
+  void reportProgress() {
+    final processed = inserted + updated + skipped;
+    sendUpdate(
+      GenericImportUpdate(
+        kind: GenericImportUpdateKind.progress,
+        jobId: request.jobId,
+        progress: GenericImportProgress(
+          jobId: request.jobId,
+          currentTable: table.targetName,
+          completedTables: completedTables,
+          totalTables: totalTables,
+          currentTableRowsCopied: processed,
+          currentTableRowCount: table.rows.length,
+          totalRowsCopied: priorRowsCopied + processed,
+          message:
+              'Imported $processed of ${table.rows.length} row${table.rows.length == 1 ? '' : 's'} into ${table.targetName}.',
+        ),
+      ),
+    );
+  }
+
   try {
-    final useTypedBatch = _canUseTypedBatch(table.columns) &&
+    final useTypedBatch =
+        !keyMode &&
+        _canUseTypedBatch(table.columns) &&
         table.rows.length > 1 &&
         table.columns.length <= 64;
     if (useTypedBatch) {
@@ -554,31 +646,15 @@ Future<int> _copyTableData({
             ),
         ];
         batch.add(values);
-        copied++;
+        inserted++;
         if (batch.length >= flushBatchSize) {
           statement.executeBatchTyped(signature.toString(), batch);
           batch.clear();
         }
-        if (copied == 1 ||
-            copied % genericImportProgressBatchSize == 0 ||
-            copied == table.rows.length) {
-          sendUpdate(
-            GenericImportUpdate(
-              kind: GenericImportUpdateKind.progress,
-              jobId: request.jobId,
-              progress: GenericImportProgress(
-                jobId: request.jobId,
-                currentTable: table.targetName,
-                completedTables: completedTables,
-                totalTables: totalTables,
-                currentTableRowsCopied: copied,
-                currentTableRowCount: table.rows.length,
-                totalRowsCopied: priorRowsCopied + copied,
-                message:
-                    'Imported $copied of ${table.rows.length} row${table.rows.length == 1 ? '' : 's'} into ${table.targetName}.',
-              ),
-            ),
-          );
+        if (inserted == 1 ||
+            inserted % genericImportProgressBatchSize == 0 ||
+            inserted == table.rows.length) {
+          reportProgress();
           await Future<void>.delayed(Duration.zero);
         }
       }
@@ -596,39 +672,113 @@ Future<int> _copyTableData({
               column.targetType,
             ),
         ];
-        statement.reset();
-        statement.clearBindings();
-        statement.bindAll(values);
-        statement.execute();
-        copied++;
-        if (copied == 1 ||
-            copied % genericImportProgressBatchSize == 0 ||
-            copied == table.rows.length) {
-          sendUpdate(
-            GenericImportUpdate(
-              kind: GenericImportUpdateKind.progress,
-              jobId: request.jobId,
-              progress: GenericImportProgress(
-                jobId: request.jobId,
-                currentTable: table.targetName,
-                completedTables: completedTables,
-                totalTables: totalTables,
-                currentTableRowsCopied: copied,
-                currentTableRowCount: table.rows.length,
-                totalRowsCopied: priorRowsCopied + copied,
-                message:
-                    'Imported $copied of ${table.rows.length} row${table.rows.length == 1 ? '' : 's'} into ${table.targetName}.',
-              ),
-            ),
-          );
+        var isUpdate = false;
+        if (keyMode) {
+          final targetValues = <String, Object?>{
+            for (var index = 0; index < table.columns.length; index++)
+              table.columns[index].targetName: values[index],
+          };
+          final key = jsonEncode(<Object?>[
+            for (final keyColumn in keyColumns) targetValues[keyColumn],
+          ]);
+          if (existingKeys.contains(key)) {
+            if (mode == GenericImportWriteMode.ignore) {
+              skipped++;
+              reportProgress();
+              continue;
+            }
+            isUpdate = true;
+          }
+        }
+        final keyValues = <Object?>[
+          if (keyMode)
+            for (final keyColumn in keyColumns)
+              values[table.columns.indexWhere(
+                (column) => column.targetName == keyColumn,
+              )],
+        ];
+        if (isUpdate && updateStatement != null) {
+          updateStatement.reset();
+          updateStatement.clearBindings();
+          updateStatement.bindAll(<Object?>[...values, ...keyValues]);
+          updateStatement.execute();
+        } else {
+          statement.reset();
+          statement.clearBindings();
+          statement.bindAll(values);
+          statement.execute();
+        }
+        if (isUpdate) {
+          updated++;
+        } else {
+          inserted++;
+        }
+        final processed = inserted + updated + skipped;
+        if (processed == 1 ||
+            processed % genericImportProgressBatchSize == 0 ||
+            processed == table.rows.length) {
+          reportProgress();
           await Future<void>.delayed(Duration.zero);
         }
       }
     }
   } finally {
     statement.dispose();
+    updateStatement?.dispose();
   }
-  return copied;
+  return _CopyTableResult(
+    inserted: inserted,
+    updated: updated,
+    skipped: skipped,
+  );
+}
+
+String _buildInsertSqlForMode(
+  _ResolvedImportTable table,
+  GenericImportWriteMode mode,
+  List<String> keyColumns,
+) {
+  final placeholders = <String>[
+    for (var index = 0; index < table.columns.length; index++)
+      placeholderForTargetType(table.columns[index].targetType, index + 1),
+  ];
+  return 'INSERT INTO ${_quoteIdentifier(table.targetName)} '
+      '(${table.columns.map((column) => _quoteIdentifier(column.targetName)).join(", ")}) '
+      'VALUES (${placeholders.join(", ")})';
+}
+
+String _buildUpdateSqlForMode(
+  _ResolvedImportTable table,
+  List<String> keyColumns,
+) {
+  final assignments = <String>[
+    for (var index = 0; index < table.columns.length; index++)
+      '${_quoteIdentifier(table.columns[index].targetName)} = '
+          '${placeholderForTargetType(table.columns[index].targetType, index + 1)}',
+  ];
+  final conditions = <String>[
+    for (var index = 0; index < keyColumns.length; index++)
+      '${_quoteIdentifier(keyColumns[index])} = '
+          '${placeholderForTargetType(table.columns.firstWhere((column) => column.targetName == keyColumns[index]).targetType, table.columns.length + index + 1)}',
+  ];
+  return 'UPDATE ${_quoteIdentifier(table.targetName)} '
+      'SET ${assignments.join(', ')} '
+      'WHERE ${conditions.join(' AND ')}';
+}
+
+Set<String> _loadExistingKeys(
+  Database database,
+  String tableName,
+  List<String> keyColumns,
+) {
+  if (keyColumns.isEmpty) {
+    return const <String>{};
+  }
+  final rows = database.query(
+    'SELECT ${keyColumns.map(_quoteIdentifier).join(', ')} '
+    'FROM ${_quoteIdentifier(tableName)}',
+  );
+  return <String>{for (final row in rows) jsonEncode(row.values)};
 }
 
 String _buildCreateTableSql(_ResolvedImportTable table) {

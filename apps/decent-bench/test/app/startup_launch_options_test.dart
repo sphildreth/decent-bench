@@ -446,5 +446,30 @@ void main() {
       expect(decision.output, contains('dbench query'));
       expect(decision.output, contains('--params-file'));
     });
+
+    test('parses the contract runner command', () {
+      final decision = parseStartupCliDecision(<String>[
+        'contract',
+        '--database',
+        '/tmp/workspace.ddb',
+        '--suite',
+        '/tmp/suite.json',
+        '--json',
+      ]);
+      expect(decision.behavior, StartupCliBehavior.runHeadlessContract);
+      expect(
+        decision.headlessContractOptions!.databasePath,
+        '/tmp/workspace.ddb',
+      );
+      expect(decision.headlessContractOptions!.suitePath, '/tmp/suite.json');
+      expect(decision.headlessContractOptions!.emitJson, isTrue);
+    });
+
+    test('returns contract-specific help', () {
+      final decision = parseStartupCliDecision(<String>['contract', '--help']);
+      expect(decision.behavior, StartupCliBehavior.printHelp);
+      expect(decision.output, contains('dbench contract'));
+      expect(decision.output, contains('--suite'));
+    });
   });
 }

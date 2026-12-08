@@ -10,11 +10,16 @@ import '../../../app/logging/import_log_details.dart';
 import 'branch_controller.dart';
 import 'data_quality_controller.dart';
 import 'diff_service.dart';
+import 'query_workflow_runner.dart';
 import '../domain/app_config.dart';
+import '../domain/data_masking.dart';
 import '../domain/data_quality_models.dart';
+import '../domain/export_masking.dart';
 import '../domain/excel_import_models.dart';
 import '../domain/provenance_models.dart';
 import '../domain/query_parameter_sets.dart';
+import '../domain/schema_evolution_models.dart';
+import '../domain/query_workflow_models.dart';
 import '../domain/saved_query_models.dart';
 import '../domain/sql_dump_import_models.dart';
 import '../domain/sqlite_import_models.dart';
@@ -29,6 +34,8 @@ import '../infrastructure/decentdb_bridge.dart';
 import '../infrastructure/decentdb_doctor_service.dart';
 import '../infrastructure/layout_persistence_service.dart';
 import '../infrastructure/provenance_store.dart';
+import '../infrastructure/schema_version_store.dart';
+import '../infrastructure/query_workflow_store.dart';
 import '../infrastructure/saved_query_library_store.dart';
 import '../infrastructure/workspace_state_store.dart';
 
@@ -51,6 +58,8 @@ class WorkspaceController extends ChangeNotifier {
     WorkspaceStateStore? workspaceStateStore,
     SavedQueryLibraryStore? savedQueryLibraryStore,
     ProvenanceStore? provenanceStore,
+    QueryWorkflowStore? queryWorkflowStore,
+    SchemaVersionStore? schemaVersionStore,
     LayoutPersistenceService? layoutPersistenceService,
     AppLogger? logger,
     AppConfig? initialConfig,
@@ -61,6 +70,8 @@ class WorkspaceController extends ChangeNotifier {
        _savedQueryLibraryStore =
            savedQueryLibraryStore ?? FileSavedQueryLibraryStore(),
        _provenanceStore = provenanceStore ?? FileProvenanceStore(),
+       _queryWorkflowStore = queryWorkflowStore ?? FileQueryWorkflowStore(),
+       _schemaVersionStore = schemaVersionStore ?? FileSchemaVersionStore(),
        _layoutPersistenceService =
            layoutPersistenceService ?? const LayoutPersistenceService() {
     if (initialConfig != null) {
@@ -98,6 +109,8 @@ class WorkspaceController extends ChangeNotifier {
   final WorkspaceStateStore _workspaceStateStore;
   final SavedQueryLibraryStore _savedQueryLibraryStore;
   final ProvenanceStore _provenanceStore;
+  final QueryWorkflowStore _queryWorkflowStore;
+  final SchemaVersionStore _schemaVersionStore;
   final LayoutPersistenceService _layoutPersistenceService;
 
   AppConfig config = AppConfig.defaults();
@@ -106,6 +119,12 @@ class WorkspaceController extends ChangeNotifier {
   late final BranchController branch;
   SavedQueryLibrary savedQueryLibrary = SavedQueryLibrary.empty;
   ProvenanceLog provenanceLog = ProvenanceLog.empty;
+  MaskingRuleSet exportMaskingRules = MaskingRuleSet.empty;
+  QueryWorkflowLibrary workflowLibrary = QueryWorkflowLibrary.empty;
+  SchemaVersionLibrary schemaVersions = SchemaVersionLibrary();
+  late final QueryWorkflowRunner _queryWorkflowRunner = QueryWorkflowRunner(
+    executeStep: _executeWorkflowStep,
+  );
   List<QueryTabState> tabs = const <QueryTabState>[];
   ExcelImportSession? excelImportSession;
   SqlDumpImportSession? sqlDumpImportSession;
@@ -370,6 +389,8 @@ class WorkspaceController extends ChangeNotifier {
       final restoredState = await _workspaceStateStore.load(session.path);
       await _loadSavedQueryLibrary(session.path);
       await _loadProvenance(session.path);
+      await _loadWorkflowLibrary(session.path);
+      await _loadSchemaVersions(session.path);
       _restoreTabs(restoredState, notify: false);
       await refreshSchema(showLoadingState: false);
       branch.attachWorkspace(databasePath: session.path);
@@ -417,6 +438,9 @@ class WorkspaceController extends ChangeNotifier {
       branch.attachWorkspace(databasePath: null);
       savedQueryLibrary = SavedQueryLibrary.empty;
       provenanceLog = ProvenanceLog.empty;
+      workflowLibrary = QueryWorkflowLibrary.empty;
+      schemaVersions = SchemaVersionLibrary();
+      schemaVersions = SchemaVersionLibrary();
       _setWorkspaceError(error.toString());
       _resetTabs(notify: false, resetCounters: true);
       _logger.error(
@@ -1266,6 +1290,235 @@ class WorkspaceController extends ChangeNotifier {
       }
     });
     return _provenanceSaveQueue;
+  }
+
+  Future<void> setExportMaskingRules(MaskingRuleSet rules) async {
+    exportMaskingRules = rules;
+    await _persistWorkspaceStateNow();
+    workspaceError = null;
+    workspaceMessage = rules.isEmpty
+        ? 'Cleared export masking.'
+        : 'Export masking has ${rules.rules.length} rule(s).';
+    _safeNotify();
+  }
+
+  String _maskedExportSql(QueryTabState tab, String sql) {
+    return _maskedExportSqlWith(tab, sql, null);
+  }
+
+  String _maskedExportSqlWith(
+    QueryTabState tab,
+    String sql,
+    MaskingRuleSet? overrideRules,
+  ) {
+    final rules = overrideRules ?? exportMaskingRules;
+    if (rules.isEmpty || tab.resultColumns.isEmpty) {
+      return sql;
+    }
+    try {
+      return buildMaskedExportSql(
+        sql: sql,
+        columns: tab.resultColumns,
+        rules: rules,
+      );
+    } on Object catch (error) {
+      _logger.warning(
+        category: 'export',
+        operation: 'mask_export_sql',
+        message: 'Could not apply export masking; exporting unmasked.',
+        error: error,
+        databasePath: databasePath,
+      );
+      return sql;
+    }
+  }
+
+  String _exportMaskingSuffix(QueryTabState tab) {
+    final entries = describeExportMasking(
+      exportMaskingRules,
+      tab.resultColumns,
+    );
+    return entries.isEmpty ? '' : ' Masked: ${entries.join(', ')}.';
+  }
+
+  Future<void> recordExportProvenance({
+    required String format,
+    required String path,
+    required int rowCount,
+    List<String> masking = const <String>[],
+  }) async {
+    final target = databasePath;
+    if (target == null) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    provenanceLog = provenanceLog.add(
+      ProvenanceRecord(
+        id: 'prov-${now.microsecondsSinceEpoch}-${_provenanceSequence++}',
+        kind: ProvenanceEventKind.export,
+        occurredAt: now,
+        databasePath: target,
+        summary:
+            'Exported $rowCount row(s) to $path as ${format.toUpperCase()}.',
+        masking: masking,
+      ),
+    );
+    await _saveProvenance();
+    _safeNotify();
+  }
+
+  Stream<WorkflowReplayProgress> get workflowReplayProgress =>
+      _queryWorkflowRunner.progress;
+
+  Future<QueryWorkflow?> saveWorkflow(QueryWorkflow workflow) async {
+    final validation = workflow.validate();
+    if (validation.isNotEmpty) {
+      workspaceError = validation.first;
+      workspaceMessage = null;
+      _safeNotify();
+      return null;
+    }
+    final now = DateTime.now().toUtc();
+    final existing = workflowLibrary.byId(workflow.id);
+    final next = workflow.copyWith(
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    );
+    workflowLibrary = workflowLibrary.upsert(next);
+    await _persistWorkflowLibrary();
+    workspaceError = null;
+    workspaceMessage = 'Saved query workflow "${next.name}".';
+    _safeNotify();
+    return next;
+  }
+
+  Future<void> deleteWorkflow(String id) async {
+    final workflow = workflowLibrary.byId(id);
+    workflowLibrary = workflowLibrary.remove(id);
+    await _persistWorkflowLibrary();
+    workspaceError = null;
+    workspaceMessage = workflow == null
+        ? 'Query workflow library updated.'
+        : 'Deleted query workflow "${workflow.name}".';
+    _safeNotify();
+  }
+
+  Future<WorkflowReplayResult> replayWorkflow(QueryWorkflow workflow) {
+    return _queryWorkflowRunner.run(workflow);
+  }
+
+  void cancelWorkflowReplay() => _queryWorkflowRunner.requestCancel();
+
+  Future<WorkflowStepOutcome> _executeWorkflowStep(
+    QueryWorkflowStep step,
+  ) async {
+    final params = decodeParameterSetValues(step.parameterJson);
+    final page = await _gateway.runQuery(
+      sql: step.sql,
+      params: params,
+      pageSize: config.defaultPageSize,
+      timeout: Duration(seconds: config.queryTimeoutSeconds),
+    );
+    if (!page.done && page.cursorId != null) {
+      unawaited(_gateway.cancelQuery(page.cursorId!));
+    }
+    return WorkflowStepOutcome(
+      rowsAffected: page.rowsAffected,
+      message: page.rowsAffected != null
+          ? '${page.rowsAffected} row(s) affected.'
+          : '${page.rows.length} row(s) returned.',
+    );
+  }
+
+  Future<void> _loadWorkflowLibrary(String databasePath) async {
+    try {
+      workflowLibrary = await _queryWorkflowStore.load(databasePath);
+    } catch (error, stackTrace) {
+      workflowLibrary = QueryWorkflowLibrary.empty;
+      _logger.warning(
+        category: 'workspace',
+        operation: 'load_query_workflows',
+        message: 'Could not load query workflows.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _persistWorkflowLibrary() async {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return;
+    }
+    try {
+      await _queryWorkflowStore.save(targetPath, workflowLibrary);
+    } catch (error, stackTrace) {
+      _logger.error(
+        category: 'workspace',
+        operation: 'persist_query_workflows',
+        message: 'Could not save query workflows.',
+        databasePath: targetPath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> recordSchemaVersion(String label) async {
+    final target = databasePath;
+    if (target == null) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final version = SchemaVersion.record(
+      id: 'schema-${now.microsecondsSinceEpoch}',
+      label: label.trim().isEmpty
+          ? 'Schema ${now.toIso8601String()}'
+          : label.trim(),
+      snapshot: schema,
+      recordedAt: now,
+    );
+    schemaVersions.add(version);
+    await _persistSchemaVersions();
+    workspaceError = null;
+    workspaceMessage = 'Recorded schema version "${version.label}".';
+    _safeNotify();
+  }
+
+  Future<void> _loadSchemaVersions(String databasePath) async {
+    try {
+      schemaVersions = await _schemaVersionStore.load(databasePath);
+    } catch (error, stackTrace) {
+      schemaVersions = SchemaVersionLibrary();
+      _logger.warning(
+        category: 'workspace',
+        operation: 'load_schema_versions',
+        message: 'Could not load recorded schema versions.',
+        databasePath: databasePath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _persistSchemaVersions() async {
+    final targetPath = databasePath;
+    if (targetPath == null) {
+      return;
+    }
+    try {
+      await _schemaVersionStore.save(targetPath, schemaVersions);
+    } catch (error, stackTrace) {
+      _logger.error(
+        category: 'workspace',
+        operation: 'persist_schema_versions',
+        message: 'Could not save recorded schema versions.',
+        databasePath: targetPath,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   void createTab({String? sql}) {
@@ -2229,6 +2482,7 @@ class WorkspaceController extends ChangeNotifier {
     required String jsonFormat,
     required bool jsonPretty,
     required bool jsonIncludeMetadata,
+    MaskingRuleSet? maskingRules,
   }) async {
     final tab = tabById(tabId);
     if (tab == null) {
@@ -2255,7 +2509,7 @@ class WorkspaceController extends ChangeNotifier {
       switch (format) {
         case 'csv':
           final result = await _gateway.exportCsv(
-            sql: sql,
+            sql: _maskedExportSqlWith(tab, sql, maskingRules),
             params: params,
             pageSize: config.defaultPageSize,
             path: path,
@@ -2266,7 +2520,7 @@ class WorkspaceController extends ChangeNotifier {
           rowCount = result.rowCount;
         case 'json':
           final result = await _gateway.exportJson(
-            sql: sql,
+            sql: _maskedExportSqlWith(tab, sql, maskingRules),
             params: params,
             pageSize: config.defaultPageSize,
             path: path,
@@ -2278,7 +2532,7 @@ class WorkspaceController extends ChangeNotifier {
           rowCount = result.rowCount;
         case 'excel':
           final result = await _gateway.exportExcel(
-            sql: sql,
+            sql: _maskedExportSqlWith(tab, sql, maskingRules),
             params: params,
             pageSize: config.defaultPageSize,
             path: path,
@@ -2301,6 +2555,14 @@ class WorkspaceController extends ChangeNotifier {
           ),
         );
       }, notify: false);
+      unawaited(
+        recordExportProvenance(
+          format: format,
+          path: path,
+          rowCount: rowCount,
+          masking: describeExportMasking(exportMaskingRules, tab.resultColumns),
+        ),
+      );
       _logger.info(
         operation: 'export_recipe_rerun',
         message: 'Recipe export completed.',
@@ -2407,7 +2669,7 @@ class WorkspaceController extends ChangeNotifier {
 
     try {
       final result = await _gateway.exportCsv(
-        sql: tab.lastSql!,
+        sql: _maskedExportSql(tab, tab.lastSql!),
         params: tab.lastParams,
         pageSize: config.defaultPageSize,
         path: exportPath,
@@ -2417,7 +2679,8 @@ class WorkspaceController extends ChangeNotifier {
       );
       _mutateTab(tabId, (current) {
         final statusMessage =
-            'Exported ${result.rowCount} rows to ${result.path}.';
+            'Exported ${result.rowCount} rows to ${result.path}.'
+            '${_exportMaskingSuffix(tab)}';
         return current.copyWith(
           isExporting: false,
           statusMessage: statusMessage,
@@ -2428,6 +2691,14 @@ class WorkspaceController extends ChangeNotifier {
           ),
         );
       }, notify: false);
+      unawaited(
+        recordExportProvenance(
+          format: 'csv',
+          path: result.path,
+          rowCount: result.rowCount,
+          masking: describeExportMasking(exportMaskingRules, tab.resultColumns),
+        ),
+      );
       _logger.info(
         operation: 'export_csv',
         message: 'CSV export completed.',
@@ -2541,7 +2812,7 @@ class WorkspaceController extends ChangeNotifier {
 
     try {
       final result = await _gateway.exportJson(
-        sql: tab.lastSql!,
+        sql: _maskedExportSql(tab, tab.lastSql!),
         params: tab.lastParams,
         pageSize: config.defaultPageSize,
         path: exportPath,
@@ -2552,7 +2823,8 @@ class WorkspaceController extends ChangeNotifier {
       );
       _mutateTab(tabId, (current) {
         final statusMessage =
-            'Exported ${result.rowCount} rows to ${result.path}.';
+            'Exported ${result.rowCount} rows to ${result.path}.'
+            '${_exportMaskingSuffix(tab)}';
         return current.copyWith(
           isExporting: false,
           statusMessage: statusMessage,
@@ -2563,6 +2835,14 @@ class WorkspaceController extends ChangeNotifier {
           ),
         );
       }, notify: false);
+      unawaited(
+        recordExportProvenance(
+          format: 'json',
+          path: result.path,
+          rowCount: result.rowCount,
+          masking: describeExportMasking(exportMaskingRules, tab.resultColumns),
+        ),
+      );
       _logger.info(
         operation: 'export_json',
         message: 'JSON export completed.',
@@ -2678,7 +2958,7 @@ class WorkspaceController extends ChangeNotifier {
 
     try {
       final result = await _gateway.exportExcel(
-        sql: tab.lastSql!,
+        sql: _maskedExportSql(tab, tab.lastSql!),
         params: tab.lastParams,
         pageSize: config.defaultPageSize,
         path: exportPath,
@@ -2687,7 +2967,8 @@ class WorkspaceController extends ChangeNotifier {
       );
       _mutateTab(tabId, (current) {
         final statusMessage =
-            'Exported ${result.rowCount} rows to ${result.path}.';
+            'Exported ${result.rowCount} rows to ${result.path}.'
+            '${_exportMaskingSuffix(tab)}';
         return current.copyWith(
           isExporting: false,
           statusMessage: statusMessage,
@@ -2698,6 +2979,14 @@ class WorkspaceController extends ChangeNotifier {
           ),
         );
       }, notify: false);
+      unawaited(
+        recordExportProvenance(
+          format: 'excel',
+          path: result.path,
+          rowCount: result.rowCount,
+          masking: describeExportMasking(exportMaskingRules, tab.resultColumns),
+        ),
+      );
       _logger.info(
         operation: 'export_excel',
         message: 'Excel export completed.',
@@ -6103,6 +6392,8 @@ class WorkspaceController extends ChangeNotifier {
     PersistedWorkspaceState? persistedState, {
     required bool notify,
   }) {
+    exportMaskingRules =
+        persistedState?.exportMaskingRules ?? MaskingRuleSet.empty;
     if (persistedState == null || persistedState.tabs.isEmpty) {
       _resetTabs(notify: notify, resetCounters: true);
       return;
@@ -6357,6 +6648,7 @@ class WorkspaceController extends ChangeNotifier {
       activeTabId: _activeTabId,
       schemaFingerprint: toolingMetadata?.schemaFingerprint,
       schemaFingerprintAlgorithm: toolingMetadata?.schemaFingerprintAlgorithm,
+      exportMaskingRules: exportMaskingRules,
       tabs: <WorkspaceTabDraft>[
         for (final tab in tabs)
           WorkspaceTabDraft(

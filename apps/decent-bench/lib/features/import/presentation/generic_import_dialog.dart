@@ -12,8 +12,12 @@ import '../../workspace/domain/import_target_types.dart';
 import '../../workspace/domain/workspace_models.dart';
 import '../application/import_sandbox_service.dart';
 import '../domain/import_models.dart';
+import 'import_transform_editor_dialog.dart';
+import '../domain/import_transforms.dart';
 import '../domain/import_type_profiles.dart';
+import '../domain/transform_presets.dart';
 import '../infrastructure/import_type_profile_store.dart';
+import '../infrastructure/transform_preset_store.dart';
 import '../infrastructure/type_inference_service.dart';
 import 'import_sandbox_dialog.dart';
 import '../infrastructure/import_execution_service.dart';
@@ -39,6 +43,7 @@ class GenericImportDialog extends StatefulWidget {
     this.currentSchema,
     this.sandboxService,
     this.profileStore,
+    this.transformPresetStore,
   });
 
   final String initialSourcePath;
@@ -60,6 +65,9 @@ class GenericImportDialog extends StatefulWidget {
 
   /// Injectable for tests; defaults to the user-level profile library.
   final ImportTypeProfileStore? profileStore;
+
+  /// Injectable for tests; defaults to the user-level transform presets.
+  final TransformPresetStore? transformPresetStore;
 
   @override
   State<GenericImportDialog> createState() => _GenericImportDialogState();
@@ -94,10 +102,15 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
       widget.profileStore ?? FileImportTypeProfileStore();
   final TypeInferenceService _typeInferenceService =
       const TypeInferenceService();
+  late final TransformPresetStore _transformPresetStore =
+      widget.transformPresetStore ?? FileTransformPresetStore();
   ImportTypeProfileLibrary _profileLibrary = ImportTypeProfileLibrary.empty;
+  TransformPresetLibrary _transformPresetLibrary = TransformPresetLibrary.empty;
   String? _activeProfileId;
   bool _importIntoExistingTarget = false;
   bool _replaceExistingTarget = true;
+  GenericImportWriteMode _writeMode = GenericImportWriteMode.append;
+  final TextEditingController _upsertKeysController = TextEditingController();
   String? _focusedTableId;
   String? _lastSuggestedTargetPath;
   String? _shownFailureMessage;
@@ -175,6 +188,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
     super.initState();
     _options = defaultGenericImportOptionsForModule(widget.initialFormat.key);
     unawaited(_loadTypeProfiles());
+    unawaited(_loadTransformPresets());
     final replay = widget.replayRequest;
     if (replay != null) {
       _options = replay.options;
@@ -182,6 +196,10 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
       _targetPathController.text = replay.targetPath;
       _importIntoExistingTarget = replay.importIntoExistingTarget;
       _replaceExistingTarget = replay.replaceExistingTarget;
+      _writeMode = replay.writeMode == GenericImportWriteMode.create
+          ? GenericImportWriteMode.append
+          : replay.writeMode;
+      _upsertKeysController.text = replay.upsertKeyColumns.join(', ');
       _inspection = GenericImportInspection(
         sourcePath: replay.sourcePath,
         format: widget.initialFormat,
@@ -203,6 +221,7 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
 
   @override
   void dispose() {
+    _upsertKeysController.dispose();
     unawaited(_importSubscription?.cancel());
     _sourcePathController.dispose();
     _targetPathController.dispose();
@@ -479,6 +498,56 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                   });
                 },
         ),
+        if (_importIntoExistingTarget) ...<Widget>[
+          const Divider(height: 24),
+          SizedBox(
+            width: 280,
+            child: DropdownButtonFormField<GenericImportWriteMode>(
+              key: ValueKey<String>('import.writeMode.${_writeMode.name}'),
+              initialValue: _writeMode,
+              decoration: const InputDecoration(
+                labelText: 'When tables already exist',
+                helperText:
+                    'Append keeps rows, Replace recreates tables, Ignore skips '
+                    'existing keys, Upsert updates them.',
+                helperMaxLines: 2,
+              ),
+              items: const <DropdownMenuItem<GenericImportWriteMode>>[
+                DropdownMenuItem<GenericImportWriteMode>(
+                  value: GenericImportWriteMode.append,
+                  child: Text('Append'),
+                ),
+                DropdownMenuItem<GenericImportWriteMode>(
+                  value: GenericImportWriteMode.replace,
+                  child: Text('Replace'),
+                ),
+                DropdownMenuItem<GenericImportWriteMode>(
+                  value: GenericImportWriteMode.ignore,
+                  child: Text('Ignore duplicates'),
+                ),
+                DropdownMenuItem<GenericImportWriteMode>(
+                  value: GenericImportWriteMode.upsert,
+                  child: Text('Upsert'),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _writeMode = value);
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _upsertKeysController,
+            decoration: const InputDecoration(
+              labelText: 'Key columns (comma separated)',
+              hintText: 'id, tenant_id',
+              helperText:
+                  'Required for Upsert. Ignore uses them when provided.',
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -741,9 +810,13 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: <Widget>[
-                      Expanded(
+                      SizedBox(
+                        width: 300,
                         child: DropdownButtonFormField<String>(
                           key: ValueKey<String>(
                             'import.profile.${_activeProfileId ?? 'none'}.${_profileLibrary.profiles.length}',
@@ -768,13 +841,19 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
                           onChanged: _applySelectedProfile,
                         ),
                       ),
-                      const SizedBox(width: 12),
                       OutlinedButton.icon(
                         onPressed: _inspection == null
                             ? null
                             : _saveCurrentTypesAsProfile,
                         icon: const Icon(Icons.bookmark_add_outlined, size: 18),
                         label: const Text('Save as profile'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _editTransforms(focused),
+                        icon: const Icon(Icons.tune_outlined, size: 18),
+                        label: Text(
+                          'Transforms: ${_transformSummary(focused.transformPlan)}',
+                        ),
                       ),
                     ],
                   ),
@@ -952,7 +1031,11 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
         for (final entry in _summary!.rowsCopiedByTable.entries)
           ListTile(
             title: Text(entry.key),
-            subtitle: Text('${entry.value} rows imported'),
+            subtitle: Text(
+              '${entry.value} rows processed'
+              '${_summary!.updatedByTable[entry.key] == null ? '' : ', ${_summary!.updatedByTable[entry.key]} updated'}'
+              '${_summary!.skippedByTable[entry.key] == null ? '' : ', ${_summary!.skippedByTable[entry.key]} skipped'}',
+            ),
           ),
         if (_summary!.warnings.isNotEmpty) ...<Widget>[
           const Divider(height: 32),
@@ -1287,6 +1370,14 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
       formatKey: widget.replayRequest?.formatKey ?? widget.initialFormat.key,
       options: _options,
       tables: inspection.tables,
+      writeMode: _importIntoExistingTarget
+          ? _writeMode
+          : GenericImportWriteMode.create,
+      upsertKeyColumns: _upsertKeysController.text
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList(growable: false),
     );
   }
 
@@ -1489,6 +1580,116 @@ class _GenericImportDialogState extends State<GenericImportDialog> {
         explanation: inspection.explanation,
       );
     });
+  }
+
+  Future<void> _loadTransformPresets() async {
+    try {
+      final library = await _transformPresetStore.load();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _transformPresetLibrary = library;
+      });
+    } on Object catch (error) {
+      _logWarning(
+        'loadTransformPresets',
+        'Could not load reusable transform presets.',
+        error: error,
+      );
+    }
+  }
+
+  Future<TransformPreset?> _saveTransformPreset(
+    String name,
+    ImportTransformPlan plan,
+  ) async {
+    final now = DateTime.now().toUtc();
+    final preset = TransformPreset(
+      id: 'transform-${now.microsecondsSinceEpoch}',
+      name: name,
+      plan: plan,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final nextLibrary = _transformPresetLibrary.upsert(preset);
+    try {
+      await _transformPresetStore.save(nextLibrary);
+    } on Object catch (error) {
+      _logError(
+        'saveTransformPreset',
+        'Could not save the transform preset.',
+        error: error,
+      );
+      return null;
+    }
+    if (!mounted) {
+      return null;
+    }
+    setState(() {
+      _transformPresetLibrary = nextLibrary;
+    });
+    return preset;
+  }
+
+  Future<void> _deleteTransformPreset(String id) async {
+    final nextLibrary = _transformPresetLibrary.remove(id);
+    try {
+      await _transformPresetStore.save(nextLibrary);
+    } on Object catch (error) {
+      _logError(
+        'deleteTransformPreset',
+        'Could not delete the transform preset.',
+        error: error,
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _transformPresetLibrary = nextLibrary;
+    });
+  }
+
+  Future<void> _editTransforms(ImportTableDraft table) async {
+    final plan = await showDialog<ImportTransformPlan>(
+      context: context,
+      builder: (context) => ImportTransformEditorDialog(
+        tableName: table.targetName,
+        columns: table.columns,
+        initialPlan: table.transformPlan,
+        presets: _transformPresetLibrary,
+        onSavePreset: _saveTransformPreset,
+        onDeletePreset: _deleteTransformPreset,
+      ),
+    );
+    if (!mounted || plan == null) {
+      return;
+    }
+    _updateTable(table.copyWith(transformPlan: plan));
+    _logInfo(
+      'editTransforms',
+      'Updated the transform plan for ${table.targetName}.',
+      details: <String, Object?>{
+        'filters': plan.rowFilters.length,
+        'defaults': plan.defaultValues.length,
+        'computed_columns': plan.computedColumns.length,
+        'deduplicated': plan.deduplication != null,
+      },
+    );
+  }
+
+  String _transformSummary(ImportTransformPlan plan) {
+    final parts = <String>[
+      if (plan.rowFilters.isNotEmpty) '${plan.rowFilters.length} filter(s)',
+      if (plan.defaultValues.isNotEmpty)
+        '${plan.defaultValues.length} default(s)',
+      if (plan.computedColumns.isNotEmpty)
+        '${plan.computedColumns.length} computed',
+      if (plan.deduplication != null) 'deduplicated',
+    ];
+    return parts.isEmpty ? 'No transforms' : parts.join(' • ');
   }
 
   String _columnInferenceHelper(ImportColumnDraft column) {

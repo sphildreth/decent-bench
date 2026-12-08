@@ -32,6 +32,19 @@ Indexes and constraints help explain how a database is organized:
 - Primary keys identify rows.
 - Foreign keys describe relationships between tables.
 
+## Schema versions and migrations
+
+Use **Tools > Schema Evolution...** to record the current schema as a version
+and compare it with an earlier recorded version. The dialog generates
+reviewable migration DDL: create/drop table, add/drop column, supported type
+changes, and index/view changes. Destructive statements are flagged. Nothing is
+applied automatically: copy the SQL or open it in the SQL editor, where the
+normal safe-run confirmation applies.
+
+If the engine cannot express a change (for example a type change on a primary
+key, a CHECK-heavy table, or a trigger change), the dialog reports a warning
+instead of emitting unsupported SQL.
+
 ## Search across tables and views
 
 Use **Tools > Search Database...** when you have a value but not a table. Select
