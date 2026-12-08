@@ -17,13 +17,26 @@ jobs:
     steps:
       - name: Check out Decent Bench
         uses: actions/checkout@v6
+        with:
+          # Full history so the pre-commit script can diff against origin/main.
+          fetch-depth: 0
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          channel: stable
+          flutter-version: '3.41.9'
           cache: true
           cache-key: flutter-test-${{ runner.os }}-${{ hashFiles('apps/decent-bench/pubspec.lock') }}
+
+      - name: Quality script self-test
+        run: python3 scripts/do-pre-commit-checks.py --self-test
+
+      - name: Repository quality prechecks (hygiene)
+        run: |
+          python3 scripts/do-pre-commit-checks.py --base origin/main \
+            --only whitespace --only conflict-markers --only artifacts \
+            --only large-files --only secrets --only version-sync \
+            --only third-party-notices --only docs-links --only adr-format
 
       - name: Install Linux build and test dependencies
         run: sudo apt-get update && sudo apt-get install --yes clang cmake ninja-build pkg-config libgtk-3-dev libreoffice-calc xvfb
@@ -71,7 +84,7 @@ jobs:
 
       - name: Flutter pub get
         working-directory: apps/decent-bench
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Flutter analyze
         working-directory: apps/decent-bench
@@ -79,6 +92,10 @@ jobs:
 
       - name: Flutter test (with coverage)
         working-directory: apps/decent-bench
+        env:
+          # Fail instead of silently skipping the native-engine smoke tests if
+          # the pinned DecentDB library is missing.
+          REQUIRE_NATIVE: '1'
         run: flutter test --coverage --test-randomize-ordering-seed random
 
       - name: Upload coverage to Codecov
@@ -87,7 +104,7 @@ jobs:
           files: apps/decent-bench/coverage/lcov.info
           flags: unittests
           name: decent-bench-coverage
-          fail_ci_if_error: false
+          fail_ci_if_error: true
 
       - name: Flutter integration test
         working-directory: apps/decent-bench
@@ -283,7 +300,7 @@ jobs:
 
       - name: Flutter pub get
         working-directory: apps/decent-bench
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Flutter build ${{ matrix.flutter_target }}
         if: runner.os != 'Windows'

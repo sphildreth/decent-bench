@@ -1,6 +1,6 @@
 ## DecentDB v2.17.0 upgrade and the format-14 guided in-place migration contract
 **Date:** 2026-08-04
-**Status:** Accepted
+**Status:** Accepted (supersedes ADR-0037)
 
 ### Decision
 

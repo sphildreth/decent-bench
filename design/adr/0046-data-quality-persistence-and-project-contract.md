@@ -51,10 +51,9 @@ Quality freshness is determined from:
 - table data fingerprints recorded on the quality run.
 
 If DecentDB exposes a stable table/content fingerprint API, Decent Bench will
-use it. Otherwise Decent Bench will use the deterministic fallback described in
-`design/WIN_DATA_QUALITY_PROFILING_VALIDATION_PLAN.md`: row count, normalized
-column metadata, selected aggregate summaries, and a SHA-256 hash of that
-normalized payload. The fallback is a freshness signal, not cryptographic proof
+use it. Otherwise Decent Bench will use this deterministic fallback: row count,
+normalized column metadata, selected aggregate summaries, and a SHA-256 hash of
+that normalized payload. The fallback is a freshness signal, not cryptographic proof
 of row identity.
 
 Stale results remain visible for history and comparison, but the UI and report
@@ -122,8 +121,6 @@ current database.
 
 ### References
 
-- `design/WIN_DATA_QUALITY_PROFILING_VALIDATION_PLAN.md`
-- `design/FUTURE_WINS.md`
 - `design/adr/0029-workspace-project-file-and-query-library.md`
 - `design/adr/0022-headless-cli-import-mode-and-plan-file.md`
 - `design/adr/0047-data-quality-execution-and-paging-contract.md`

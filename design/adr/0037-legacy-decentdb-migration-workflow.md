@@ -1,6 +1,6 @@
 ## Legacy DecentDB Migration Workflow
 **Date:** 2026-05-19
-**Status:** Accepted
+**Status:** Superseded by ADR-0060 (in-place upgrade)
 
 ### Decision
 

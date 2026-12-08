@@ -1,6 +1,6 @@
 ## Database-Backed Application Logging
 **Date:** 2026-03-10
-**Status:** Accepted
+**Status:** Superseded by ADR-0066 (file-based JSON.CLEF logging)
 
 ### Decision
 

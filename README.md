@@ -46,8 +46,9 @@
 ## ✨ Features
 
 - 🚀 **DecentDB-First:** A fully local-first workflow. Fast open/create,
-  recent files, intuitive drag-and-drop support, and guided legacy `.ddb`
-  migration through the official `decentdb-migrate` tool.
+  recent files, intuitive drag-and-drop support, and a guided in-place legacy
+  `.ddb` upgrade through the official `decentdb-migrate` tool (the original is
+  preserved as a `.ddb.v13.bak` backup).
 - 📥 **Module-Backed Import System:** Open DecentDB files directly and import
   clipboard tables, CSV/TSV, custom-delimited and fixed-width text,
   JSON/NDJSON/log streams, XML/SpreadsheetML, HTML and Markdown tables, Excel,
@@ -106,7 +107,7 @@ The complete module catalog, including planned and deferred formats, lives under
 
 | File type | Current status | Details |
 | --- | --- | --- |
-| `.ddb` | **Complete: Open / Migrate** | Current-format files open directly. Legacy format-version failures offer a copy-based `decentdb-migrate` upgrade path. |
+| `.ddb` | **Complete: Open / Migrate** | Current-format files open directly. Legacy format-version failures offer a guided in-place `decentdb-migrate` upgrade that preserves the original as a `.ddb.v13.bak` backup. |
 | `.csv`, `.tsv` | **Complete: Import Wizard** | CSV/TSV import through the generic delimited-text pipeline. |
 | Clipboard tables | **Complete: Source Import** | Explicit clipboard import for tabular text and sanitized HTML tables. |
 | `.txt`, `.dat`, `.log`, `.psv`, `.fwf` | **Complete: Import Wizard** | Generic custom-delimited and fixed-width import with header, delimiter/boundary, quoting, malformed-row, preview, and type-override controls. |
@@ -134,10 +135,10 @@ The import system separates shipped import support from future format planning:
 - `apps/decent-bench/assets/help/importing-data.md` is the user-facing list of
   formats this build can open/import, plus the native imports that are
   explicitly not supported.
-- [`design/WIN_IMPORT_MODULAR_PLAN.md`](design/WIN_IMPORT_MODULAR_PLAN.md)
-  explains the module-based import architecture.
-- [`design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`](design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md)
-  is the single backlog for import formats users cannot import yet.
+- [`apps/decent-bench/import_modules/README.md`](apps/decent-bench/import_modules/README.md)
+  explains the module-based import architecture and manifest schema.
+- Import-format backlog and prioritization is tracked in the Hamstik `BEN`
+  backlog (organization `sph`).
 
 Recognized or planned examples include Parquet, DuckDB, YAML, Microsoft Access,
 DBF/FoxPro, SQL Server backups, and PDF table extraction. The wider roadmap also tracks
@@ -181,8 +182,11 @@ Want to build from source or contribute? Welcome!
 - **Git**
 - **Flutter** (stable, desktop tooling enabled)
 - OS-specific native toolchain (C++ compiler, etc.)
-- `tar` on systems where you want tar+gzip or tar+bzip2 archive detection and extraction
 - A matching **DecentDB native library** for the pinned app version
+
+Tar-based archives (`.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`,
+`.txz`) are decoded in process, so no system `tar` executable is required
+(see [ADR-0064](design/adr/0064-in-process-archive-decoding.md)).
 
 Decent Bench pins the upstream Dart package by Git tag and expects the matching
 DecentDB desktop native library alongside it. CI and release packaging currently
@@ -215,6 +219,33 @@ flutter test
 flutter test integration_test
 ```
 
+### 5. Quality Prechecks Before Committing
+The repository ships a change-aware pre-commit gate that inspects everything on
+the current work branch (committed, staged, unstaged, and untracked) relative to
+`origin/main`:
+
+```bash
+# Fast gate: repository hygiene + flutter analyze + unit tests
+python3 scripts/do-pre-commit-checks.py
+
+# Full gate: adds integration tests and runs sequentially
+python3 scripts/do-pre-commit-checks.py --mode paranoid
+
+# Inspect what will run / run a subset
+python3 scripts/do-pre-commit-checks.py --list
+python3 scripts/do-pre-commit-checks.py --only dart-analyze --only flutter-test
+```
+
+The fast gate checks whitespace and conflict markers, generated artifacts,
+oversized files, high-confidence secrets, version-source drift,
+`THIRD_PARTY_NOTICES` coverage and locked versions, broken relative Markdown
+links, ADR structure, and changed-file formatting (advisory by default;
+`--strict-format` makes it required). Full command output is written under
+`.tmp/pre-commit-checks/<timestamp>/`, and only checks relevant to the changed
+files execute. Use `--base <ref>` for a different comparison point and
+`--require-native` to make engine-backed tests fail rather than skip when the
+pinned DecentDB library is unavailable.
+
 These commands will fetch the matching pinned DecentDB native library on first
 use if it is not already cached. Legacy `.ddb` migration also resolves the
 official `decentdb-migrate` executable from PATH, an explicit
@@ -223,7 +254,7 @@ release asset. The optional Web Console workflow resolves the official
 `decentdb` CLI from PATH, `DECENTDB_CLI_PATH`, a packaged bundle, or the same
 pinned full release asset.
 
-### 5. Packaging Desktop Builds
+### 6. Packaging Desktop Builds
 Build the bundle, then use the staging helper to inject the DecentDB native
 library, `decentdb-migrate`, and the `decentdb` CLI. The `--source` path can
 point at either an extracted `decentdb-dart-native-<tag>-...` release asset or a
@@ -261,8 +292,8 @@ Typical files under that root include:
 - 📝 [`design/SPEC.md`](design/SPEC.md) — Implementation scope (Authoritative)
 - 📥 [`apps/decent-bench/assets/help/importing-data.md`](apps/decent-bench/assets/help/importing-data.md) —
   Current user-facing import support
-- 🗂️ [`design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`](design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md) —
-  Future import format backlog and prioritization
+- 🗂️ Hamstik project `BEN` (organization `sph`) — Backlog, roadmap, and future
+  import-format prioritization
 - 🧠 [`design/adr/README.md`](design/adr/README.md) — Architecture Decision Records
 - 🤖 [`AGENTS.md`](AGENTS.md) — Agent instructions and guardrails
 

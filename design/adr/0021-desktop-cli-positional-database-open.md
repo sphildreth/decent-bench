@@ -43,7 +43,7 @@ easy to open.
 
 ### References
 
-- [design/adr/0013-desktop-cli-import-launch-and-binary-name.md](/home/steven/source/decent-bench/design/adr/0013-desktop-cli-import-launch-and-binary-name.md)
-- [apps/decent-bench/lib/app/startup_launch_options.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/app/startup_launch_options.dart)
-- [apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart)
-- [apps/decent-bench/linux/runner/main.cc](/home/steven/source/decent-bench/apps/decent-bench/linux/runner/main.cc)
+- [design/adr/0013-desktop-cli-import-launch-and-binary-name.md](../../design/adr/0013-desktop-cli-import-launch-and-binary-name.md)
+- [apps/decent-bench/lib/app/startup_launch_options.dart](../../apps/decent-bench/lib/app/startup_launch_options.dart)
+- [apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart](../../apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart)
+- [apps/decent-bench/linux/runner/main.cc](../../apps/decent-bench/linux/runner/main.cc)

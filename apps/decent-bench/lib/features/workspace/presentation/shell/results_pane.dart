@@ -295,10 +295,16 @@ class _ResultsToolbar extends StatelessWidget {
           label: _shortLabel(tableEditabilityLabel),
         ),
         _InfoBadge(
-          icon: activeTab.hasMoreRows
+          icon: activeTab.resultRowLimitReached
+              ? Icons.warning_amber_outlined
+              : activeTab.hasMoreRows
               ? Icons.unfold_more_outlined
               : Icons.check_circle_outline,
-          label: activeTab.hasMoreRows ? 'More rows available' : 'Page loaded',
+          label: activeTab.resultRowLimitReached
+              ? 'Row limit reached'
+              : activeTab.hasMoreRows
+              ? 'More rows available'
+              : 'Page loaded',
         ),
       ],
     );

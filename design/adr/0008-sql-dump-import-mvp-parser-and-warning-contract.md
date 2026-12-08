@@ -63,6 +63,5 @@ A constrained parser focused on the MVP acceptance path is enough to deliver:
 
 ### References
 
-- [design/PRD.md](/home/steven/source/decent-bench/design/PRD.md)
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/IMPLEMENTATION_PHASES.md](/home/steven/source/decent-bench/design/IMPLEMENTATION_PHASES.md)
+- [design/PRD.md](../../design/PRD.md)
+- [design/SPEC.md](../../design/SPEC.md)

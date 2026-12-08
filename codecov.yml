@@ -1,0 +1,19 @@
+# Codecov configuration for Decent Bench.
+#
+# The project target tracks the base commit so unrelated changes are not
+# penalized, while new/changed lines are held to a higher bar. Report failures
+# do not silently pass in CI (`fail_ci_if_error: true` in the workflow).
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 70%
+        threshold: 5%
+
+comment:
+  layout: "reach,diff,flags,files"
+  require_changes: false

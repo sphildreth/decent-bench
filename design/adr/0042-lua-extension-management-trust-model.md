@@ -64,8 +64,7 @@ the app can surface instead of inventing its own trust semantics.
 
 ### References
 
-- `design/DECENTDB_2_6_ENHANCEMENT_PLAN.md`
 - `design/PRD.md` section 9.4
 - `design/SPEC.md` section 9
-- `/home/steven/src/github/decentdb/docs/user-guide/lua-extensions.md`
-- `/home/steven/src/github/decentdb/docs/api/cli-reference.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/user-guide/lua-extensions.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/api/cli-reference.md`

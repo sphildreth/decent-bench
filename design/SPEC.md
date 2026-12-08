@@ -84,7 +84,8 @@ formatter, JSON/Parquet/Excel export, and multi-tab editing.
 - Import transforms before commit:
   - Rename columns
   - Type overrides
-- **Computed columns are deferred to Next**
+- Computed columns are supported for generic imports (ADR-0033), along with
+  row-local filters, defaults, and dedup plans
 
 #### Schema browser
 - Must reflect the supported DecentDB object kinds for the pinned DecentDB
@@ -141,7 +142,6 @@ formatter, JSON/Parquet/Excel export, and multi-tab editing.
 - Query plan visualizer
 - Stored procedure workflow tooling
 - Script orchestration engine
-- Computed-column transforms during import
 
 The read-only ERD viewer is intentionally not classified as an ERD designer.
 ADR-0035 accepts it as a post-`v1.0.0` scope expansion for schema discovery,
@@ -189,7 +189,6 @@ The architecture must preserve these invariants:
     /shared/                 # shared widgets, utilities, abstractions
   /native/                   # native DecentDB artifacts or packaging helpers
 /design/
-  IMPLEMENTATION_PHASES.md
   /adr/
     README.md
     0000-template.md
@@ -235,11 +234,15 @@ concerns is required.
   - Open workspace
   - Load schema browser immediately
   - If open fails with an unsupported legacy DecentDB format-version error,
-    offer the ADR-0037 migration workflow:
-    - keep the original file untouched
-    - suggest a new `*_migrated.ddb` destination
-    - run the official `decentdb-migrate --source <old> --dest <new>` tool
-    - open the migrated copy after success
+    offer the ADR-0060 guided in-place upgrade:
+    - copy the source to a temporary destination and run the official
+      `decentdb-migrate --source <old> --dest <new>` tool
+    - move the original to `<name>.ddb.v13.bak` and carry the `.wal` /
+      `.sync-journal` sidecars alongside it (the `.coord` sidecar is excluded
+      so the engine rebuilds coordination state)
+    - atomically swap the migrated file into place, restoring the backup if
+      any step fails
+    - open the upgraded file; the backup is never deleted automatically
 - Otherwise:
   - Launch import wizard with source file preselected
 - If launched with `--import <path>`:
@@ -495,6 +498,11 @@ Not allowed:
 - converting an unbounded query result into an in-memory list before display
 - exporting by first materializing the full result set in app memory
 
+Retention is bounded by `max_loaded_result_rows` (default `100000`, see
+`design/adr/0065-bounded-result-retention.md`). When the cap is reached the
+tab stops paging, releases the cursor, and surfaces "Row limit reached" with an
+explanation; it never grows the retained list without bound.
+
 ### 6.3 Page size
 
 - Default page size is configurable in TOML
@@ -585,8 +593,8 @@ Edge cases:
 - `.xlsx` workbooks that the direct parser rejects may be retried through the
   same temporary normalization path
 - formula columns on normal row-oriented sheets are imported as formula text
-  with warnings; formula evaluation and computed-column transforms remain
-  deferred
+  with warnings; formula evaluation remains deferred (computed columns are
+  supported for generic imports, see ADR-0033)
 - aggregate-only summary sheets may be imported as read-only views when their
   formulas can be translated against selected workbook dependencies; otherwise
   they fall back to table import with warnings
@@ -674,10 +682,10 @@ Imports are background jobs with explicit state:
 - optional coercion-to-null behavior may be added, but if supported it must be
   surfaced in the summary with counts
 
-### 8.3 Deferred transforms
+### 8.3 Computed columns
 
-Computed columns are not part of MVP and must not be treated as required
-acceptance criteria for `v0.2` scope.
+Computed columns are implemented for generic imports (ADR-0033) and are not
+required acceptance criteria for the original `v0.2` scope.
 
 ---
 
@@ -774,7 +782,9 @@ The following were deferred beyond the shipped `v1.0.0` MVP but have been implem
 
 - **JSON** — Implemented in v2.0.0 with paged execution and schema fingerprints
 - **Excel (.xlsx)** — Implemented in v2.0.0 with minimal Office Open XML writer
-- **Parquet** — Implemented in v2.1.0 with streaming cursor-based export (see ADR-0056)
+- **Parquet** — Not implemented. No Apache-compatible Dart or FFI writer has
+  been selected and validated; the menu item reports the feature as blocked
+  and no `.parquet` file is produced (see ADR-0031 and ADR-0056).
 
 ### 11.3 Deferred exports (future)
 
@@ -856,8 +866,7 @@ storage includes an independent schema version for file-specific UI state.
 
 ### 13.0 Data quality suite
 
-The `Data quality, profiling, and validation suite` is implemented under
-`design/WIN_DATA_QUALITY_PROFILING_VALIDATION_PLAN.md` with ADR contracts in
+The `Data quality, profiling, and validation suite` follows the ADR contracts in
 `design/adr/0046-data-quality-persistence-and-project-contract.md`,
 `design/adr/0047-data-quality-execution-and-paging-contract.md`, and
 `design/adr/0048-data-quality-report-privacy-contract.md`.

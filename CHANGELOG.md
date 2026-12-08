@@ -4,6 +4,71 @@ This file records notable project changes. It follows the
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format and uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `scripts/do-pre-commit-checks.py`: a change-aware quality gate that diffs the
+  work branch against `origin/main` and runs only the checks relevant to the
+  changed files. It covers repository hygiene (whitespace, conflict markers,
+  artifacts, oversized files, secrets), version-source and
+  `THIRD_PARTY_NOTICES` consistency, relative Markdown links, ADR structure,
+  changed-file formatting, `flutter analyze`, unit tests, and (in paranoid
+  mode) integration tests. Command logs are written under
+  `.tmp/pre-commit-checks/`; `--strict-format` and `--self-test` are available.
+  CI runs the script's self-test and hygiene checks.
+
+### Security
+
+- **Tar import argument injection fixed.** Archive member names are no longer
+  passed to a system `tar` subprocess. Tar wrappers are decoded in process with
+  `package:archive`, and member names starting with `-`, absolute paths, `..`
+  segments, NUL bytes, symlinks, and hardlinks are rejected before extraction.
+  This closes a confirmed `--to-command` command-execution path and a symlink
+  arbitrary-file-read path. See ADR-0064.
+- Archive imports now enforce compressed (512 MiB), decompressed (1 GiB), and
+  single-entry (512 MiB) ceilings; gzip output is bounded while streaming.
+
+### Fixed
+
+- `kDecentBenchVersion` now reports `3.0.0` (matching `pubspec.yaml`), so
+  `--version`, the About dialog, quality reports, and theme compatibility no
+  longer report `2.0.0`. A test now enforces the sync.
+- Paged result sets are bounded by `max_loaded_result_rows` (default
+  `100000`). Reaching the cap stops paging, releases the cursor, and shows a
+  "Row limit reached" indication instead of growing the tab's list without
+  bound. See ADR-0065.
+- Switching databases now flushes the outgoing workspace's pending debounced
+  state; a stale debounce can no longer write the next workspace's tabs into
+  the previous database's state file.
+- `DecentDbBridge.initialize` deduplicates concurrent first-use calls, and
+  `dispose()` fails in-flight requests with `DDB_ERR_DISPOSED` instead of
+  leaving them to time out; a timed-out request can no longer resurrect a
+  disposed worker.
+- Shell preference hydration no longer notifies listeners from inside the
+  build callback.
+
+### Changed
+
+- Releases are gated on `flutter analyze` and `flutter test`, including a
+  version-consistency check between the tag, `pubspec.yaml`, and
+  `kDecentBenchVersion`. CI pins Flutter `3.41.9` and resolves with
+  `--enforce-lockfile`; native-engine tests fail instead of skipping when
+  `REQUIRE_NATIVE=1`.
+- Bundled themes accept Decent Bench `3.x.x`.
+
+### Documentation
+
+- Corrected release notes and SPEC: Parquet export and results-grid column
+  reordering are explicitly not implemented.
+- ADR-0037 is superseded by ADR-0060 (in-place upgrade); ADR-0018 is superseded
+  by ADR-0066 (file-based JSON.CLEF logging).
+- Replaced machine-specific absolute doc links with repo-relative links and
+  removed references to design documents that do not exist.
+- Updated `THIRD_PARTY_NOTICES.md` to the resolved dependency versions and
+  added `meta`/`ffi`.
+- Added `codecov.yml` coverage targets.
+
 ## [3.0.0] - 2026-08-04
 
 ### BREAKING — Mandatory database migration
@@ -115,15 +180,10 @@ See `design/adr/0060-decentdb-2-17-format-14-guided-migration.md`.
   marshalling). Existing import fixture matrix still passes
   row-for-row identically.
 
-### Added — Export, schema, and workspace features
+### Added — Export and schema features
 
-- **Parquet Export:** Streaming cursor-based export to Parquet format
-  (`.parquet`) with schema fingerprint preservation and progress
-  indicator. Previously deferred from the v1.0.0 MVP "Next" list.
 - **Excel Export Enhancement:** Enhanced Office Open XML writer for
   `.xlsx` result export with native type metadata preservation.
-- **Column Reordering:** Drag-and-drop column reordering in the results
-  grid with persistent per-tab state and reset-to-default functionality.
 - **Schema browser metadata parity with DecentDB v2.14.0:** Schema
   browser now surfaces fields that the binding has always exposed but
   the bridge was previously dropping: table row counts, primary-key
@@ -144,10 +204,20 @@ See `design/adr/0060-decentdb-2-17-format-14-guided-migration.md`.
   that renders every existing user file unopenable without a
   migration is a Major bump).
 - The 2.1.0 release line that was previously drafted here was never
-  shipped. Its intended additions (Parquet export, Excel-export
-  enhancements, column reordering, v2.14 schema-browser metadata parity
-  and structured error diagnostics) are consolidated into this v3.0.0
-  release.
+  shipped. The parts that landed (Excel-export enhancements, v2.14
+  schema-browser metadata parity, and structured error diagnostics) are
+  consolidated into this v3.0.0 release.
+
+### Deferred — not shipped in this release
+
+- **Parquet export** remains unavailable. No Apache-compatible Dart or
+  FFI Parquet writer has been selected and validated, so the menu item
+  reports that the feature is blocked (ADR-0031, ADR-0056). No
+  `.parquet` file is produced.
+- **Results-grid column reordering** is not implemented. `QueryTabState`
+  stores column widths only; the `columnOrder` field that exists on
+  generic import transforms is not wired to the results grid, and
+  ADR-0057 remains Proposed.
 
 ## [2.0.0] - 2026-05-30
 

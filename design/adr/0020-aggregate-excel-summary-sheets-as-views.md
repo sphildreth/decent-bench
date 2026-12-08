@@ -58,8 +58,8 @@ formula support across every sheet type.
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/adr/0012-legacy-xls-conversion-and-formula-import-contract.md](/home/steven/source/decent-bench/design/adr/0012-legacy-xls-conversion-and-formula-import-contract.md)
-- [test-data/excel-test-pack/cross_sheet_calculations.xlsx](/home/steven/source/decent-bench/test-data/excel-test-pack/cross_sheet_calculations.xlsx)
-- [test-data/excel-test-pack/inventory_pricing_complex.xlsx](/home/steven/source/decent-bench/test-data/excel-test-pack/inventory_pricing_complex.xlsx)
-- [apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart)
+- [design/SPEC.md](../../design/SPEC.md)
+- [design/adr/0012-legacy-xls-conversion-and-formula-import-contract.md](../../design/adr/0012-legacy-xls-conversion-and-formula-import-contract.md)
+- [test-data/excel/cross_sheet_calculations.xlsx](../../test-data/excel/cross_sheet_calculations.xlsx)
+- [test-data/excel/inventory_pricing_complex.xlsx](../../test-data/excel/inventory_pricing_complex.xlsx)
+- [apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart](../../apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart)

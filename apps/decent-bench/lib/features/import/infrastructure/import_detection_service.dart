@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +13,18 @@ import 'spreadsheetml_import_support.dart';
 
 const int _maxSingleXzCompressedBytes = 64 * 1024 * 1024;
 const int _maxZipArchiveBytes = 256 * 1024 * 1024;
+
+/// Compressed-size ceiling for archive wrappers (tar containers and the
+/// single-file gzip/bzip2/xz paths).
+const int _maxArchiveCompressedBytes = 512 * 1024 * 1024;
+
+/// Decompressed-size ceiling for archive contents. Enforced while streaming
+/// gzip output and after decoding bzip2/xz/tar payloads so a small compressed
+/// file cannot expand without bound.
+const int _maxArchiveDecompressedBytes = 1024 * 1024 * 1024;
+
+/// Ceiling for a single extracted file written to the temp directory.
+const int _maxExtractedEntryBytes = 512 * 1024 * 1024;
 
 class ImportDetectionService {
   ImportDetectionService({ImportFormatRegistry? registry})
@@ -53,9 +66,7 @@ class ImportDetectionService {
         return _detectTarCandidates(
           sourcePath: sourcePath,
           format: format,
-          innerName: innerName,
-          listArgs: ['-tzf', sourcePath],
-          extractFlag: '-xzf',
+          wrapperKey: ImportFormatKey.gzipArchive,
         );
       }
       final candidate = await _detectGzipCandidate(sourcePath);
@@ -80,9 +91,7 @@ class ImportDetectionService {
         return _detectTarCandidates(
           sourcePath: sourcePath,
           format: format,
-          innerName: innerName,
-          listArgs: ['-tjf', sourcePath],
-          extractFlag: '-xjf',
+          wrapperKey: ImportFormatKey.bzip2Archive,
         );
       }
       final candidate = await _detectBzip2SingleFileCandidate(sourcePath);
@@ -108,9 +117,7 @@ class ImportDetectionService {
         return _detectTarCandidates(
           sourcePath: sourcePath,
           format: format,
-          innerName: innerName,
-          listArgs: ['-tJf', sourcePath],
-          extractFlag: '-xJf',
+          wrapperKey: ImportFormatKey.xzArchive,
         );
       }
       final candidate = await _detectXzSingleFileCandidate(sourcePath);
@@ -220,38 +227,27 @@ class ImportDetectionService {
   Future<ImportDetectionResult> _detectTarCandidates({
     required String sourcePath,
     required ImportFormatDefinition format,
-    required String innerName,
-    required List<String> listArgs,
-    required String extractFlag,
+    required ImportFormatKey wrapperKey,
   }) async {
     final warnings = <String>[];
     final candidates = <ImportArchiveCandidate>[];
 
     try {
-      final result = await Process.run(
-        'tar',
-        listArgs,
-        stdoutEncoding: utf8,
-        stderrEncoding: utf8,
+      final archive = await _readTarArchive(
+        sourcePath: sourcePath,
+        wrapperKey: wrapperKey,
       );
-      if (result.exitCode != 0) {
-        warnings.add(
-          'Failed to list tar archive contents: '
-          '${(result.stderr as String).trim()}',
-        );
-        return ImportDetectionResult(
-          sourcePath: sourcePath,
-          format: format,
-          warnings: warnings,
-          moduleId: _moduleIdFor(format),
-          archiveCandidates: candidates,
-        );
-      }
-      final lines = LineSplitter.split(
-        result.stdout as String,
-      ).map((line) => line.trim()).where((line) => line.isNotEmpty).toList();
-      for (final entryPath in lines) {
-        if (entryPath.endsWith('/')) {
+      for (final entry in archive.files) {
+        final entryPath = entry.name;
+        if (!entry.isFile) {
+          warnings.add('Skipping non-file tar entry `$entryPath`.');
+          continue;
+        }
+        if (entry.isSymbolicLink || entry.nameOfLinkedFile.isNotEmpty) {
+          warnings.add(
+            'Skipping tar link entry `$entryPath`; only regular files are '
+            'supported.',
+          );
           continue;
         }
         if (_isUnsafeArchiveEntry(entryPath)) {
@@ -284,10 +280,8 @@ class ImportDetectionService {
           ),
         );
       }
-    } on ProcessException catch (error) {
-      warnings.add(
-        'tar command unavailable for archive listing: ${error.message}',
-      );
+    } catch (error) {
+      warnings.add('Failed to read tar archive contents: $error');
     }
 
     if (candidates.isEmpty) {
@@ -300,6 +294,69 @@ class ImportDetectionService {
       moduleId: _moduleIdFor(format),
       archiveCandidates: candidates,
     );
+  }
+
+  /// Decodes a gzip/bzip2/xz compressed tar container entirely in process.
+  ///
+  /// The previous implementation shelled out to `tar` and passed archive member
+  /// names as argv entries, which allowed an archive member named
+  /// `--to-command=...` to be interpreted as a tar option (argument injection).
+  /// Decoding here also lets us reject symlink/hardlink members before any
+  /// bytes are written or read.
+  Future<Archive> _readTarArchive({
+    required String sourcePath,
+    required ImportFormatKey wrapperKey,
+  }) async {
+    final file = File(sourcePath);
+    final compressedLength = await file.length();
+    if (compressedLength > _maxArchiveCompressedBytes) {
+      throw StateError(
+        'Archive exceeds the '
+        '${_maxArchiveCompressedBytes ~/ (1024 * 1024)} MiB compressed-size '
+        'limit.',
+      );
+    }
+    final compressed = await file.readAsBytes();
+    final List<int> tarBytes;
+    switch (wrapperKey) {
+      case ImportFormatKey.gzipArchive:
+        tarBytes = await _decodeGzipBounded(compressed);
+      case ImportFormatKey.bzip2Archive:
+        tarBytes = BZip2Decoder().decodeBytes(compressed);
+      case ImportFormatKey.xzArchive:
+        tarBytes = XZDecoder().decodeBytes(compressed);
+      default:
+        throw StateError('Unsupported tar wrapper `${wrapperKey.name}`.');
+    }
+    if (tarBytes.length > _maxArchiveDecompressedBytes) {
+      throw StateError(
+        'Archive expands beyond the '
+        '${_maxArchiveDecompressedBytes ~/ (1024 * 1024)} MiB '
+        'decompressed-size limit.',
+      );
+    }
+    return TarDecoder().decodeBytes(tarBytes, verify: true);
+  }
+
+  /// Streams gzip output and stops as soon as the decompressed-size ceiling is
+  /// crossed, so a decompression bomb cannot allocate without bound.
+  Future<List<int>> _decodeGzipBounded(List<int> compressed) async {
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in gzip.decoder.bind(
+      Stream<List<int>>.value(compressed),
+    )) {
+      total += chunk.length;
+      if (total > _maxArchiveDecompressedBytes) {
+        throw StateError(
+          'Compressed archive expands beyond the '
+          '${_maxArchiveDecompressedBytes ~/ (1024 * 1024)} MiB '
+          'decompressed-size limit.',
+        );
+      }
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
   }
 
   ImportFormatDefinition _inferFormatForExtensionlessTarEntry(
@@ -415,31 +472,10 @@ class ImportDetectionService {
     final entryBaseName = p.basename(candidate.entryPath);
 
     if (wrapperKey == ImportFormatKey.zipArchive) {
-      final outputPath = p.join(tempDir.path, entryBaseName);
-      final archiveFile = File(archivePath);
-      final fileLength = await archiveFile.length();
-      if (fileLength > _maxZipArchiveBytes) {
-        throw StateError(
-          'ZIP archive exceeds the ${_maxZipArchiveBytes ~/ (1024 * 1024)} MiB '
-          'size limit for in-memory processing. Please extract the archive '
-          'and import the contents directly.',
-        );
-      }
-      final archive = ZipDecoder().decodeBytes(
-        await archiveFile.readAsBytes(),
-      );
-      for (final entry in archive) {
-        if (entry.isFile && entry.name == candidate.entryPath) {
-          final bytes = entry.content as List<int>;
-          final output = File(outputPath);
-          output.parent.createSync(recursive: true);
-          output.writeAsBytesSync(bytes, flush: true);
-          return output.path;
-        }
-      }
-      throw StateError(
-        'Archive entry `${candidate.entryPath}` was not found in '
-        '$archivePath.',
+      return _extractZipEntry(
+        archivePath: archivePath,
+        tempDir: tempDir,
+        entryPath: candidate.entryPath,
       );
     }
 
@@ -447,57 +483,58 @@ class ImportDetectionService {
       final ext = p.extension(archivePath).toLowerCase();
       final innerName = p.basenameWithoutExtension(archivePath);
       if (ext == '.tgz' || _looksLikeTar(innerName)) {
-        return await _extractTarEntry(
+        return _extractTarEntry(
           archivePath: archivePath,
+          wrapperKey: wrapperKey,
           tempDir: tempDir,
           entryPath: candidate.entryPath,
-          extractFlag: '-xzf',
         );
       }
-      final outputPath = p.join(tempDir.path, entryBaseName);
-      final decoded = GZipDecoder().decodeBytes(
+      final decoded = await _decodeGzipBounded(
         await File(archivePath).readAsBytes(),
       );
-      final output = File(outputPath);
-      output.parent.createSync(recursive: true);
-      output.writeAsBytesSync(decoded, flush: true);
-      return output.path;
+      return _writeExtractedEntry(
+        tempDir: tempDir,
+        entryBaseName: entryBaseName,
+        bytes: decoded,
+      );
     }
 
     if (wrapperKey == ImportFormatKey.bzip2Archive) {
       final ext = p.extension(archivePath).toLowerCase();
       final innerName = p.basenameWithoutExtension(archivePath);
       if (ext == '.tbz2' || _looksLikeTar(innerName)) {
-        return await _extractTarEntry(
+        return _extractTarEntry(
           archivePath: archivePath,
+          wrapperKey: wrapperKey,
           tempDir: tempDir,
           entryPath: candidate.entryPath,
-          extractFlag: '-xjf',
         );
       }
-      final outputPath = p.join(tempDir.path, entryBaseName);
-      final decoded = BZip2Decoder().decodeBytes(
-        await File(archivePath).readAsBytes(),
+      final input = File(archivePath);
+      _checkCompressedSize(await input.length());
+      final decoded = BZip2Decoder().decodeBytes(await input.readAsBytes());
+      _checkDecompressedSize(decoded.length);
+      return _writeExtractedEntry(
+        tempDir: tempDir,
+        entryBaseName: entryBaseName,
+        bytes: decoded,
       );
-      final output = File(outputPath);
-      output.parent.createSync(recursive: true);
-      output.writeAsBytesSync(decoded, flush: true);
-      return output.path;
     }
 
     if (wrapperKey == ImportFormatKey.xzArchive) {
       final ext = p.extension(archivePath).toLowerCase();
       final innerName = p.basenameWithoutExtension(archivePath);
       if (ext == '.txz' || _looksLikeTar(innerName)) {
-        return await _extractTarEntry(
+        return _extractTarEntry(
           archivePath: archivePath,
+          wrapperKey: wrapperKey,
           tempDir: tempDir,
           entryPath: candidate.entryPath,
-          extractFlag: '-xJf',
         );
       }
       final input = File(archivePath);
-      final compressedBytes = input.lengthSync();
+      final compressedBytes = await input.length();
       if (compressedBytes > _maxSingleXzCompressedBytes) {
         throw StateError(
           'Single-file XZ import is limited to '
@@ -505,70 +542,156 @@ class ImportDetectionService {
           'input until a streaming XZ decoder is available.',
         );
       }
-      final outputPath = p.join(tempDir.path, entryBaseName);
       final decoded = XZDecoder().decodeBytes(await input.readAsBytes());
-      final output = File(outputPath);
-      output.parent.createSync(recursive: true);
-      output.writeAsBytesSync(decoded, flush: true);
-      return output.path;
+      _checkDecompressedSize(decoded.length);
+      return _writeExtractedEntry(
+        tempDir: tempDir,
+        entryBaseName: entryBaseName,
+        bytes: decoded,
+      );
     }
 
     throw StateError('Unsupported wrapper extraction for ${wrapperKey.name}.');
   }
 
-  Future<String> _extractTarEntry({
+  Future<String> _extractZipEntry({
     required String archivePath,
     required Directory tempDir,
     required String entryPath,
-    required String extractFlag,
+  }) async {
+    if (_isUnsafeArchiveEntry(entryPath)) {
+      throw StateError('Refusing to extract unsafe archive entry `$entryPath`.');
+    }
+    final archiveFile = File(archivePath);
+    final fileLength = await archiveFile.length();
+    if (fileLength > _maxZipArchiveBytes) {
+      throw StateError(
+        'ZIP archive exceeds the ${_maxZipArchiveBytes ~/ (1024 * 1024)} MiB '
+        'size limit for in-memory processing. Please extract the archive '
+        'and import the contents directly.',
+      );
+    }
+    final archive = ZipDecoder().decodeBytes(await archiveFile.readAsBytes());
+    for (final entry in archive) {
+      if (entry.isFile && entry.name == entryPath) {
+        final bytes = entry.content as List<int>;
+        if (bytes.length > _maxExtractedEntryBytes) {
+          throw StateError(
+            'Archive entry `$entryPath` exceeds the '
+            '${_maxExtractedEntryBytes ~/ (1024 * 1024)} MiB extraction '
+            'limit.',
+          );
+        }
+        return _writeExtractedEntry(
+          tempDir: tempDir,
+          entryBaseName: p.basename(entryPath),
+          bytes: bytes,
+        );
+      }
+    }
+    throw StateError(
+      'Archive entry `$entryPath` was not found in $archivePath.',
+    );
+  }
+
+  Future<String> _extractTarEntry({
+    required String archivePath,
+    required ImportFormatKey wrapperKey,
+    required Directory tempDir,
+    required String entryPath,
   }) async {
     if (_isUnsafeArchiveEntry(entryPath)) {
       throw StateError(
         'Refusing to extract unsafe archive entry `$entryPath`.',
       );
     }
-    final baseName = p.basename(entryPath);
-    final inferredFormat = _inferFormatForExtensionlessTarEntry(entryPath);
-    final extension = inferredFormat.extensions.isNotEmpty
-        ? inferredFormat.extensions.first
-        : '';
-
-    // Extract by the exact archive-relative path to avoid GNU tar-specific
-    // --no-anchored semantics and basename collisions across subdirectories.
-    final result = await Process.run(
-      'tar',
-      [extractFlag, archivePath, '-C', tempDir.path, entryPath],
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
+    final archive = await _readTarArchive(
+      sourcePath: archivePath,
+      wrapperKey: wrapperKey,
     );
-    if (result.exitCode != 0) {
-      throw StateError(
-        'Failed to extract `$entryPath` from tar archive: '
-        '${(result.stderr as String).trim()}',
+    for (final entry in archive.files) {
+      if (entry.name != entryPath) {
+        continue;
+      }
+      // Only regular files may be extracted. Symlink and hardlink members are
+      // rejected before any bytes are read, which prevents an archive from
+      // disclosing arbitrary local files through the temp directory.
+      if (!entry.isFile ||
+          entry.isSymbolicLink ||
+          entry.nameOfLinkedFile.isNotEmpty) {
+        throw StateError(
+          'Refusing to extract non-regular tar entry `$entryPath`.',
+        );
+      }
+      final content = entry.content;
+      if (content is! List<int>) {
+        throw StateError(
+          'Tar entry `$entryPath` has no readable content.',
+        );
+      }
+      if (content.length > _maxExtractedEntryBytes) {
+        throw StateError(
+          'Archive entry `$entryPath` exceeds the '
+          '${_maxExtractedEntryBytes ~/ (1024 * 1024)} MiB extraction limit.',
+        );
+      }
+      return _writeExtractedEntry(
+        tempDir: tempDir,
+        entryBaseName: p.basename(entryPath),
+        bytes: content,
       );
     }
+    throw StateError(
+      'Archive entry `$entryPath` was not found in $archivePath.',
+    );
+  }
 
-    final extractedPath = p.join(tempDir.path, entryPath);
-    final extractedFile = File(extractedPath);
-    if (!extractedFile.existsSync()) {
+  String _writeExtractedEntry({
+    required Directory tempDir,
+    required String entryBaseName,
+    required List<int> bytes,
+  }) {
+    final output = File(p.join(tempDir.path, entryBaseName));
+    output.parent.createSync(recursive: true);
+    output.writeAsBytesSync(bytes, flush: true);
+    return output.path;
+  }
+
+  void _checkCompressedSize(int length) {
+    if (length > _maxArchiveCompressedBytes) {
       throw StateError(
-        'Extracted entry not found at expected path `$extractedPath`.',
+        'Archive exceeds the '
+        '${_maxArchiveCompressedBytes ~/ (1024 * 1024)} MiB compressed-size '
+        'limit.',
       );
     }
+  }
 
-    if (extension.isNotEmpty && !baseName.toLowerCase().endsWith(extension)) {
-      final renamed = '$extractedPath$extension';
-      extractedFile.renameSync(renamed);
-      return renamed;
+  void _checkDecompressedSize(int length) {
+    if (length > _maxArchiveDecompressedBytes) {
+      throw StateError(
+        'Archive expands beyond the '
+        '${_maxArchiveDecompressedBytes ~/ (1024 * 1024)} MiB '
+        'decompressed-size limit.',
+      );
     }
-    return extractedPath;
   }
 
   bool _isUnsafeArchiveEntry(String entryPath) {
     final normalized = p.posix.normalize(entryPath.replaceAll('\\', '/'));
-    return normalized.startsWith('/') ||
+    if (normalized.startsWith('/') ||
         normalized == '..' ||
         normalized.startsWith('../') ||
-        RegExp(r'^[A-Za-z]:').hasMatch(entryPath);
+        RegExp(r'^[A-Za-z]:').hasMatch(entryPath) ||
+        entryPath.contains('\u0000')) {
+      return true;
+    }
+    // Archive member names are attacker-controlled. A leading '-' (or a path
+    // segment starting with '-') could be interpreted as a program option by
+    // any downstream tool, so reject it outright.
+    return normalized
+        .split('/')
+        .any((segment) => segment.startsWith('-'));
   }
+
 }

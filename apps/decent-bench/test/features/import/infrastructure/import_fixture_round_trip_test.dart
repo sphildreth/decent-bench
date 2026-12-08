@@ -14,6 +14,7 @@ import 'package:decent_bench/features/workspace/domain/sqlite_import_models.dart
 import 'package:decent_bench/features/workspace/domain/workspace_models.dart';
 import 'package:decent_bench/features/workspace/infrastructure/decentdb_bridge.dart';
 import 'package:decent_bench/features/workspace/infrastructure/excel_import_support.dart';
+import 'package:decent_bench/features/workspace/infrastructure/decentdb_native_release_asset.dart';
 import 'package:decent_bench/features/workspace/infrastructure/native_library_resolver.dart';
 import 'package:decent_bench/features/workspace/infrastructure/sql_dump_import_support.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,18 @@ String? _resolveNativeLib() {
     }
   }
   return null;
+}
+
+Future<String?> _resolveNativeLibOrDownload() async {
+  final cached = _resolveNativeLib();
+  if (cached != null) {
+    return cached;
+  }
+  try {
+    return await DecentDbNativeReleaseAsset.ensureAvailableForCurrentProject();
+  } catch (_) {
+    return null;
+  }
 }
 
 typedef _TypedColumn = ({String name, String targetType});
@@ -68,8 +81,16 @@ bool _isIgnoredFixturePath(String relativePath) {
       relativePath.endsWith('.ddb-shm');
 }
 
-void main() {
-  final nativeLib = _resolveNativeLib();
+void main() async {
+  final nativeLib = await _resolveNativeLibOrDownload();
+  final requireNative = Platform.environment['REQUIRE_NATIVE'] == '1';
+  if (nativeLib == null && requireNative) {
+    throw StateError(
+      'REQUIRE_NATIVE=1 is set but the pinned DecentDB native library could '
+      'not be resolved or downloaded. Import round-trip tests must not be '
+      'skipped in CI.',
+    );
+  }
   final skipReason = nativeLib == null
       ? 'DecentDB native library is unavailable'
       : null;

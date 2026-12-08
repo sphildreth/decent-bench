@@ -131,8 +131,6 @@ interactive and automated workflows.
 
 ### References
 
-- `design/WIN_IMPORT_MODULAR_PLAN.md`
-- `design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`
 - `apps/decent-bench/lib/features/import/infrastructure/import_preview_service.dart`
 - `apps/decent-bench/lib/features/import/infrastructure/import_execution_service.dart`
 - `apps/decent-bench/lib/features/import/domain/import_models.dart`

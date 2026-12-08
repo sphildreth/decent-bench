@@ -67,7 +67,6 @@ streaming behavior, and Linux/macOS/Windows packaging.
 
 ### References
 
-- `design/APPLICATION_MENU_REVIEW.md`
 - `design/adr/0031-parquet-excel-export-dependency-strategy.md`
 - `design/adr/0029-workspace-project-file-and-query-library.md`
 - `design/PRD.md`

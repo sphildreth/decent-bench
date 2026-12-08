@@ -38,3 +38,12 @@ Thumbs.db
 !**/pubspec.lock
 
 apps/decent-bench/.tmp/
+.hamstik.toml
+
+# Local pre-commit check logs and scratch data
+.tmp/
+.tmp-home/
+
+# Python tooling
+__pycache__/
+*.pyc

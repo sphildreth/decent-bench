@@ -79,7 +79,7 @@ Example:
 ```toml
 [appearance]
 active_theme = "classic-dark"
-themes_dir = "/home/steven/.config/decent-bench/themes"
+themes_dir = "~/.config/decent-bench/themes"
 ```
 
 ### Behavior

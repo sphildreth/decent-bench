@@ -135,4 +135,63 @@ void main() {
       expect(bridge.fakeWorkerPortForTesting, isNotNull);
     });
   });
+
+  group('lifecycle', () {
+    test('concurrent initialize calls share one in-flight future', () async {
+      final bridge = DecentDbBridge();
+      final fakePort = ReceivePort();
+      bridge.fakeWorkerPortForTesting = fakePort.sendPort;
+      addTearDown(fakePort.close);
+      addTearDown(bridge.dispose);
+
+      final first = bridge.initialize();
+      final second = bridge.initialize();
+      final third = bridge.initialize();
+
+      expect(identical(first, second), isTrue);
+      expect(identical(first, third), isTrue);
+      expect(await first, await second);
+    });
+
+    test('dispose fails in-flight requests instead of hanging', () async {
+      final bridge = DecentDbBridge();
+      // A sink port that never replies, simulating a wedged worker.
+      final sinkPort = ReceivePort();
+      bridge.fakeWorkerPortForTesting = sinkPort.sendPort;
+      addTearDown(sinkPort.close);
+
+      await bridge.initialize();
+
+      final pending = bridge.runQuery(
+        sql: 'SELECT 1',
+        params: const <Object?>[],
+        pageSize: 1,
+        timeout: const Duration(seconds: 30),
+      );
+      // Attach the error expectation before dispose fails the completer so it
+      // is not reported as an unhandled async error.
+      final pendingFailure = expectLater(
+        pending,
+        throwsA(
+          isA<BridgeFailure>().having(
+            (e) => e.code,
+            'code',
+            'DDB_ERR_DISPOSED',
+          ),
+        ),
+      );
+      // Give the request a chance to register in the pending map.
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      final stopwatch = Stopwatch()..start();
+      await bridge.dispose();
+      stopwatch.stop();
+      await pendingFailure;
+      // dispose must not wait for the 30s request timeout.
+      expect(stopwatch.elapsedMilliseconds, lessThan(2000));
+
+      // A disposed bridge refuses new work rather than resurrecting a worker.
+      await expectLater(bridge.initialize(), throwsA(isA<StateError>()));
+    });
+  });
 }

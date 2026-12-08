@@ -59,8 +59,7 @@ than ad hoc widget-level subscriptions.
 
 ### References
 
-- `design/DECENTDB_2_6_ENHANCEMENT_PLAN.md`
 - `design/adr/0001-decentdb-flutter-binding-strategy.md`
 - `design/adr/0002-results-paging-and-streaming-contract.md`
-- `/home/steven/src/github/decentdb/docs/about/changelog.md`
-- `/home/steven/src/github/decentdb/docs/api/c-cpp.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/about/changelog.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/api/c-cpp.md`

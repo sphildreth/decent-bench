@@ -58,6 +58,5 @@ The project therefore needs:
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/IMPLEMENTATION_PHASES.md](/home/steven/source/decent-bench/design/IMPLEMENTATION_PHASES.md)
-- [design/adr/0001-decentdb-flutter-binding-strategy.md](/home/steven/source/decent-bench/design/adr/0001-decentdb-flutter-binding-strategy.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [design/adr/0001-decentdb-flutter-binding-strategy.md](../../design/adr/0001-decentdb-flutter-binding-strategy.md)

@@ -55,7 +55,6 @@ for `.xls` instead of silently degrading behavior.
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/IMPLEMENTATION_PHASES.md](/home/steven/source/decent-bench/design/IMPLEMENTATION_PHASES.md)
-- [THIRD_PARTY_NOTICES.md](/home/steven/source/decent-bench/THIRD_PARTY_NOTICES.md)
-- [AGENTS.md](/home/steven/source/decent-bench/AGENTS.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)
+- [AGENTS.md](../../AGENTS.md)

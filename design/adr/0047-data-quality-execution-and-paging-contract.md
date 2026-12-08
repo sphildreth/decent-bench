@@ -119,8 +119,6 @@ unbounded pairwise comparisons.
 
 ### References
 
-- `design/WIN_DATA_QUALITY_PROFILING_VALIDATION_PLAN.md`
-- `design/FUTURE_WINS.md`
 - `design/adr/0002-results-paging-and-streaming-contract.md`
 - `design/adr/0022-headless-cli-import-mode-and-plan-file.md`
 - `design/adr/0046-data-quality-persistence-and-project-contract.md`

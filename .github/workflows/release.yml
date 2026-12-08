@@ -6,14 +6,56 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   APP_DIR: apps/decent-bench
   GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
+  verify:
+    name: Verify release (analyze, test, version)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Decent Bench
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.21.0
+        with:
+          flutter-version: '3.41.9'
+          cache: true
+
+      - name: Verify version consistency
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          pubspec_version="$(sed -n 's/^version: *\([0-9][^+ ]*\).*/\1/p' "$APP_DIR/pubspec.yaml")"
+          app_version="$(sed -n "s/.*kDecentBenchVersion = '\([^']*\)'.*/\1/p" "$APP_DIR/lib/app/app_metadata.dart")"
+          echo "tag=$tag pubspec=$pubspec_version app=$app_version"
+          if [ "$tag" != "$pubspec_version" ] || [ "$tag" != "$app_version" ]; then
+            echo "::error::Release tag ($tag), pubspec.yaml ($pubspec_version), and kDecentBenchVersion ($app_version) must match."
+            exit 1
+          fi
+
+      - name: Flutter pub get
+        working-directory: apps/decent-bench
+        run: flutter pub get --enforce-lockfile
+
+      - name: Flutter analyze
+        working-directory: apps/decent-bench
+        run: flutter analyze
+
+      - name: Flutter test
+        working-directory: apps/decent-bench
+        env:
+          REQUIRE_NATIVE: '1'
+        run: flutter test --test-randomize-ordering-seed random
+
   build:
+    needs:
+      - verify
     name: Build release artifacts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -46,7 +88,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2.21.0
         with:
-          channel: stable
+          flutter-version: '3.41.9'
           cache: true
 
       - name: Resolve release platform metadata
@@ -321,7 +363,10 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs:
+      - verify
       - build
+    permissions:
+      contents: write
 
     steps:
       - name: Download artifacts

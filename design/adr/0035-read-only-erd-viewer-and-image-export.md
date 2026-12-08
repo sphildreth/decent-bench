@@ -89,10 +89,8 @@ under a separate dependency ADR.
 
 ### References
 
-- `design/ERD_UI_PLAN.md`
 - `design/PRD.md`
 - `design/SPEC.md`
-- `design/FUTURE_WINS.md`
 - `design/adr/0010-desktop-shell-layout-and-shortcut-configuration.md`
 - `apps/decent-bench/lib/features/workspace/domain/workspace_models.dart`
 - `apps/decent-bench/lib/features/workspace/infrastructure/decentdb_bridge.dart`

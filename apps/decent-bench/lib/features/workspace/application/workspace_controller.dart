@@ -290,6 +290,11 @@ class WorkspaceController extends ChangeNotifier {
       return;
     }
 
+    // Flush the outgoing workspace before switching so the last debounced
+    // edits are not lost when the debounce timer is cancelled below.
+    if (databasePath != null) {
+      await _persistWorkspaceStateNow();
+    }
     _workspaceSaveDebounce?.cancel();
     await _cancelAllOpenCursors();
 
@@ -1096,6 +1101,7 @@ class WorkspaceController extends ChangeNotifier {
         rowsAffected: null,
         elapsed: null,
         hasMoreRows: false,
+        resultRowLimitReached: false,
         isResultPartial: false,
         executionGeneration: generation,
         executionPlan: const QueryExecutionPlanState.idle().copyWith(
@@ -1338,6 +1344,7 @@ class WorkspaceController extends ChangeNotifier {
         rowsAffected: null,
         elapsed: null,
         hasMoreRows: false,
+        resultRowLimitReached: false,
         isResultPartial: false,
         executionGeneration: generation,
         executionPlan: const QueryExecutionPlanState.loading(),
@@ -1552,6 +1559,7 @@ class WorkspaceController extends ChangeNotifier {
     if (tab == null ||
         tab.cursorId == null ||
         tab.phase == QueryPhase.fetching ||
+        tab.resultRowLimitReached ||
         !tab.hasMoreRows) {
       return;
     }
@@ -1589,9 +1597,21 @@ class WorkspaceController extends ChangeNotifier {
         return;
       }
 
+      final retainedBeforePage = tabById(resolvedTabId)?.resultRows.length ??
+          tab.resultRows.length;
+      final maxRetainedRows = config.maxLoadedResultRows;
+      final rowLimitReached =
+          !page.done &&
+          retainedBeforePage + page.rows.length >= maxRetainedRows;
+      final cursorToRelease = rowLimitReached ? page.cursorId : null;
+
       _mutateTab(resolvedTabId, (current) {
         final rowCount = current.resultRows.length + page.rows.length;
-        final statusMessage = page.done
+        final statusMessage = rowLimitReached
+            ? 'Loaded $rowCount rows; the retention limit '
+                  '($maxRetainedRows) was reached. Refine the query or raise '
+                  '`max_loaded_result_rows` in config.toml to load more.'
+            : page.done
             ? 'Loaded $rowCount total rows.'
             : 'Loaded $rowCount rows so far.';
         final updated = current.copyWith(
@@ -1600,13 +1620,16 @@ class WorkspaceController extends ChangeNotifier {
             ...current.resultRows,
             ...page.rows,
           ],
-          cursorId: page.cursorId,
-          hasMoreRows: !page.done,
+          cursorId: rowLimitReached ? null : page.cursorId,
+          hasMoreRows: !page.done && !rowLimitReached,
+          resultRowLimitReached: rowLimitReached,
           elapsed: (current.elapsed ?? Duration.zero) + page.elapsed,
           statusMessage: statusMessage,
           messageHistory: _appendMessage(
             current.messageHistory,
-            QueryMessageLevel.info,
+            rowLimitReached
+                ? QueryMessageLevel.warning
+                : QueryMessageLevel.info,
             statusMessage,
           ),
         );
@@ -1647,6 +1670,11 @@ class WorkspaceController extends ChangeNotifier {
           ),
         );
       }, notify: false);
+      if (rowLimitReached && cursorToRelease != null) {
+        // The retention cap stopped paging; release the native cursor so the
+        // abandoned result set does not hold engine memory open.
+        unawaited(_gateway.cancelQuery(cursorToRelease));
+      }
     } catch (error) {
       if (_isCurrentGeneration(resolvedTabId, generation)) {
         _mutateTab(resolvedTabId, (current) {
@@ -4628,6 +4656,7 @@ class WorkspaceController extends ChangeNotifier {
       rowsAffected: page.rowsAffected,
       elapsed: page.elapsed,
       hasMoreRows: !page.done,
+      resultRowLimitReached: false,
       phase: QueryPhase.completed,
       statusMessage: statusMessage,
       queryContract: queryContract,
@@ -4951,6 +4980,9 @@ class WorkspaceController extends ChangeNotifier {
     }
     if (next.defaultPageSize <= 0) {
       return 'Page size must be a positive integer.';
+    }
+    if (next.maxLoadedResultRows < next.defaultPageSize) {
+      return 'Max loaded result rows must be at least the page size.';
     }
     if (next.queryHistoryLimit <= 0) {
       return 'Query history depth must be a positive integer.';
@@ -5537,6 +5569,13 @@ class WorkspaceController extends ChangeNotifier {
   Future<void> _persistWorkspaceStateNow({String? databasePath}) async {
     final targetPath = databasePath ?? this.databasePath;
     if (targetPath == null) {
+      return;
+    }
+    // A debounced save captures the database path when it is scheduled. If the
+    // user switches workspaces before the timer fires, writing the *current*
+    // tabs would corrupt the previous database's state file with another
+    // workspace's tabs.
+    if (databasePath != null && databasePath != this.databasePath) {
       return;
     }
     try {

@@ -1,7 +1,7 @@
 # Decent Bench App
 
 This directory contains the shipped Flutter desktop app source for Decent
-Bench `2.0.0`, which builds on the project's shipped `1.0.0` MVP release.
+Bench `3.0.0`, which builds on the project's shipped `1.0.0` MVP release.
 
 ## Current state
 
@@ -34,8 +34,8 @@ Bench `2.0.0`, which builds on the project's shipped `1.0.0` MVP release.
   statements surfaced as warnings rather than hard failures when possible
 - `apps/decent-bench/import_modules/builtin/` is the source of truth for
   built-in import modules; `assets/help/importing-data.md` lists formats users
-  can import today, and `design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md` is the
-  single backlog for future import formats
+  can import today, and future import formats are tracked in the Hamstik
+  `BEN` backlog (organization `sph`)
 - `CHANGELOG.md` records shipped releases starting with `1.0.0`
 - native-library resolution uses bundled app location first, then system
   paths (`/usr/local/lib/`, `~/.local/lib/`), with a packaging helper
@@ -59,9 +59,10 @@ Bench `2.0.0`, which builds on the project's shipped `1.0.0` MVP release.
   column type metadata plus schema fingerprints
 - ERD image export writes full-diagram or viewport PNG/JPG files with safe
   raster limits before allocation
-- legacy DecentDB format-version open failures offer a safe copy-based
-  migration through `decentdb-migrate --source <old> --dest <new>` and then open
-  the migrated copy
+- legacy DecentDB format-version open failures offer a guided in-place upgrade
+  through `decentdb-migrate --source <old> --dest <new>`; the original is
+  preserved as `<name>.ddb.v13.bak` and the migrated copy is swapped into place
+  (see ADR-0060)
 
 ## Validation
 
@@ -97,7 +98,7 @@ when needed.
 
 Workspace tab drafts are stored separately from `config.toml` under the
 platform-specific `workspaces/` directory documented in the root
-[README.md](/home/steven/source/decent-bench/README.md).
+[README.md](../../README.md).
 
 For packaged builds on other platforms, use the same staging helper with the
 platform bundle root:

@@ -57,8 +57,8 @@ proof to production behavior.
 
 ### References
 
-- [design/PRD.md](/home/steven/source/decent-bench/design/PRD.md)
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/adr/0004-workspace-state-persistence.md](/home/steven/source/decent-bench/design/adr/0004-workspace-state-persistence.md)
-- [design/adr/0005-editor-config-and-snippet-persistence.md](/home/steven/source/decent-bench/design/adr/0005-editor-config-and-snippet-persistence.md)
-- [AGENTS.md](/home/steven/source/decent-bench/AGENTS.md)
+- [design/PRD.md](../../design/PRD.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [design/adr/0004-workspace-state-persistence.md](../../design/adr/0004-workspace-state-persistence.md)
+- [design/adr/0005-editor-config-and-snippet-persistence.md](../../design/adr/0005-editor-config-and-snippet-persistence.md)
+- [AGENTS.md](../../AGENTS.md)

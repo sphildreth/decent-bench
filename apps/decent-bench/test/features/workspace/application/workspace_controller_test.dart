@@ -64,6 +64,84 @@ class _TrackingSavedQueryLibraryStore extends InMemorySavedQueryLibraryStore {
   }
 }
 
+
+
+class _CapturingWorkspaceStateStore extends InMemoryWorkspaceStateStore {
+  final Map<String, PersistedWorkspaceState> saved =
+      <String, PersistedWorkspaceState>{};
+
+  @override
+  Future<void> save(String databasePath, PersistedWorkspaceState state) async {
+    saved[databasePath] = state;
+    await super.save(databasePath, state);
+  }
+}
+
+class _PagedGateway extends FakeWorkspaceGateway {
+  int fetchNextPageCalls = 0;
+  final List<String> cancelledCursors = <String>[];
+  int _page = 0;
+
+  @override
+  Future<QueryResultPage> runQuery({
+    required String sql,
+    required List<Object?> params,
+    required int pageSize,
+    Duration? timeout,
+  }) async {
+    if (sql.toUpperCase().startsWith('EXPLAIN')) {
+      return const QueryResultPage(
+        cursorId: null,
+        columns: <String>['query_plan'],
+        rows: <Map<String, Object?>>[
+          <String, Object?>{'query_plan': 'SCAN tasks'},
+        ],
+        done: true,
+        rowsAffected: null,
+        elapsed: Duration.zero,
+      );
+    }
+    _page = 1;
+    return const QueryResultPage(
+      cursorId: 'page-1',
+      columns: <String>['id'],
+      rows: <Map<String, Object?>>[
+        <String, Object?>{'id': 1},
+        <String, Object?>{'id': 2},
+      ],
+      done: false,
+      rowsAffected: null,
+      elapsed: Duration(milliseconds: 1),
+    );
+  }
+
+  @override
+  Future<QueryResultPage> fetchNextPage({
+    required String cursorId,
+    required int pageSize,
+    Duration? timeout,
+  }) async {
+    fetchNextPageCalls += 1;
+    _page += 1;
+    return QueryResultPage(
+      cursorId: 'page-$_page',
+      columns: const <String>['id'],
+      rows: const <Map<String, Object?>>[
+        <String, Object?>{'id': 3},
+        <String, Object?>{'id': 4},
+      ],
+      done: false,
+      rowsAffected: null,
+      elapsed: const Duration(milliseconds: 1),
+    );
+  }
+
+  @override
+  Future<void> cancelQuery(String cursorId) async {
+    cancelledCursors.add(cursorId);
+  }
+}
+
 String _tempDbPath() {
   return '${Directory.systemTemp.path}/workbench-${DateTime.now().microsecondsSinceEpoch}.ddb';
 }
@@ -1547,6 +1625,77 @@ void main() {
       expect(controller.activeTab.queryHistory, hasLength(2));
       expect(controller.activeTab.queryHistory.first.sql, contains('sample_2'));
       expect(controller.activeTab.queryHistory.last.sql, contains('sample_3'));
+    });
+  });
+
+  group('Workspace persistence race', () {
+    test(
+      'a debounced save cannot write the next workspace into the previous '
+      'state file',
+      () async {
+        final store = _CapturingWorkspaceStateStore();
+        final controller = _createController(workspaceStateStore: store);
+        await controller.initialize();
+
+        final pathA = _tempDbPath();
+        final pathB = _tempDbPath();
+        await controller.openDatabase(pathA, createIfMissing: true);
+        controller.updateActiveSql('SELECT 42 AS a');
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 42 AS a');
+
+        // Schedule another debounced save, then switch workspaces before it
+        // fires. The pending timer must not write B's tabs into A's state.
+        controller.updateActiveSql('SELECT 43 AS a');
+        await controller.openDatabase(pathB, createIfMissing: true);
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+
+        expect(store.saved[pathA]!.tabs.single.sql, 'SELECT 43 AS a');
+        expect(
+          store.saved[pathA]!.tabs.single.sql,
+          isNot('SELECT 1 AS ready;'),
+          reason: 'workspace B tabs must never be persisted under workspace A',
+        );
+
+        controller.dispose();
+      },
+    );
+  });
+
+  group('Result retention cap', () {
+    test('stops paging and releases the cursor at the configured cap', () async {
+      final gateway = _PagedGateway();
+      final configStore = InMemoryConfigStore(
+        AppConfig.defaults().copyWith(
+          defaultPageSize: 2,
+          maxLoadedResultRows: 3,
+        ),
+      );
+      final controller = _createController(
+        gateway: gateway,
+        configStore: configStore,
+      );
+
+      await controller.initialize();
+      await controller.openDatabase(_tempDbPath(), createIfMissing: true);
+      controller.updateActiveSql('SELECT id FROM tasks');
+      await controller.runActiveTab();
+
+      expect(controller.activeTab.resultRows, hasLength(2));
+      expect(controller.activeTab.hasMoreRows, isTrue);
+
+      await controller.fetchNextPage();
+
+      expect(controller.activeTab.resultRows, hasLength(4));
+      expect(controller.activeTab.resultRowLimitReached, isTrue);
+      expect(controller.activeTab.hasMoreRows, isFalse);
+      expect(controller.activeTab.cursorId, isNull);
+      expect(gateway.cancelledCursors, contains('page-2'));
+      expect(controller.activeTab.statusMessage, contains('retention limit'));
+
+      final callsBefore = gateway.fetchNextPageCalls;
+      await controller.fetchNextPage();
+      expect(gateway.fetchNextPageCalls, callsBefore);
     });
   });
 

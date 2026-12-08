@@ -569,8 +569,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (_didHydrateShellPreferences || controller.isInitializing) {
       return;
     }
-    _shellController.replacePreferences(controller.config.shellPreferences);
     _didHydrateShellPreferences = true;
+    // This runs inside the AnimatedBuilder's build callback, and
+    // replacePreferences notifies the same Listenable. Defer the write to the
+    // next frame so we never mark widgets dirty during build.
+    final preferences = controller.config.shellPreferences;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _shellController.replacePreferences(preferences);
+      }
+    });
   }
 
   void _scheduleStartupLaunchIfReady(WorkspaceController controller) {

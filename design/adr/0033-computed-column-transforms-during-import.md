@@ -82,6 +82,4 @@ dependency/product fit.
 
 - ADR-0007 Excel Import Parser And Legacy Workbook Handling
 - ADR-0008 SQL Dump Import MVP Parser And Warning Contract
-- `design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`
 - `apps/decent-bench/assets/help/importing-data.md`
-- `design/FUTURE_WINS.md`

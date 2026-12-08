@@ -51,8 +51,7 @@ that were already aligned to accepted ADRs.
 
 ### References
 
-- [design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md](/home/steven/src/github/decent-bench/design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md)
-- [design/PRD.md](/home/steven/source/decent-bench/design/PRD.md)
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [AGENTS.md](/home/steven/source/decent-bench/AGENTS.md)
-- [apps/decent-bench/lib/features/import/](/home/steven/source/decent-bench/apps/decent-bench/lib/features/import/)
+- [design/PRD.md](../../design/PRD.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [AGENTS.md](../../AGENTS.md)
+- [apps/decent-bench/lib/features/import/](../../apps/decent-bench/lib/features/import/)

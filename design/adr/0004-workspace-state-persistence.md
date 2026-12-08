@@ -45,6 +45,5 @@ state.
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/IMPLEMENTATION_PHASES.md](/home/steven/source/decent-bench/design/IMPLEMENTATION_PHASES.md)
-- [AGENTS.md](/home/steven/source/decent-bench/AGENTS.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [AGENTS.md](../../AGENTS.md)

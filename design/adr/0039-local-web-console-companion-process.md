@@ -60,7 +60,6 @@ promise and avoid surprising users with a remotely reachable API.
 
 ### References
 
-- `design/DECENTDB_2_6_ENHANCEMENT_PLAN.md`
 - `design/adr/0001-decentdb-flutter-binding-strategy.md`
 - `design/adr/0009-desktop-native-library-packaging-and-resolution.md`
-- `/home/steven/src/github/decentdb/docs/api/cli-reference.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/api/cli-reference.md`

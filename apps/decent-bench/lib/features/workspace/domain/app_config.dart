@@ -20,6 +20,7 @@ import 'workspace_shell_preferences.dart';
 class AppConfig {
   static const int currentConfigVersion = 4;
   static const int defaultPageSizeValue = 1000;
+  static const int defaultMaxLoadedResultRowsValue = 100000;
   static const int defaultQueryHistoryLimitValue = 40;
   static const int defaultQueryTimeoutSeconds = 60;
   static const String defaultCsvDelimiter = ',';
@@ -35,6 +36,7 @@ class AppConfig {
     required this.databaseOpen,
     required this.recentFiles,
     required this.defaultPageSize,
+    required this.maxLoadedResultRows,
     required this.queryHistoryLimit,
     required this.queryTimeoutSeconds,
     required this.csvDelimiter,
@@ -53,6 +55,11 @@ class AppConfig {
   final DatabaseOpenSettings databaseOpen;
   final List<String> recentFiles;
   final int defaultPageSize;
+
+  /// Hard ceiling on rows retained in memory for a single result tab. Once
+  /// reached, paging stops and the cursor is released so an unbounded query
+  /// cannot exhaust memory.
+  final int maxLoadedResultRows;
   final int queryHistoryLimit;
   final int queryTimeoutSeconds;
   final String csvDelimiter;
@@ -72,6 +79,7 @@ class AppConfig {
       databaseOpen: DatabaseOpenSettings.defaults(),
       recentFiles: const <String>[],
       defaultPageSize: defaultPageSizeValue,
+      maxLoadedResultRows: defaultMaxLoadedResultRowsValue,
       queryHistoryLimit: defaultQueryHistoryLimitValue,
       queryTimeoutSeconds: defaultQueryTimeoutSeconds,
       csvDelimiter: defaultCsvDelimiter,
@@ -92,6 +100,7 @@ class AppConfig {
     DatabaseOpenSettings? databaseOpen,
     List<String>? recentFiles,
     int? defaultPageSize,
+    int? maxLoadedResultRows,
     int? queryHistoryLimit,
     int? queryTimeoutSeconds,
     String? csvDelimiter,
@@ -110,6 +119,8 @@ class AppConfig {
       databaseOpen: databaseOpen ?? this.databaseOpen,
       recentFiles: recentFiles ?? this.recentFiles,
       defaultPageSize: defaultPageSize ?? this.defaultPageSize,
+      maxLoadedResultRows:
+          maxLoadedResultRows ?? this.maxLoadedResultRows,
       queryHistoryLimit: queryHistoryLimit ?? this.queryHistoryLimit,
       queryTimeoutSeconds: queryTimeoutSeconds ?? this.queryTimeoutSeconds,
       csvDelimiter: csvDelimiter ?? this.csvDelimiter,
@@ -156,6 +167,7 @@ class AppConfig {
       ..writeln('# Decent Bench configuration')
       ..writeln('config_version = $configVersion')
       ..writeln('default_page_size = $defaultPageSize')
+      ..writeln('max_loaded_result_rows = $maxLoadedResultRows')
       ..writeln('query_history_limit = $queryHistoryLimit')
       ..writeln('query_timeout_seconds = $queryTimeoutSeconds')
       ..writeln('csv_delimiter = ${jsonEncode(csvDelimiter)}')
@@ -524,6 +536,12 @@ class AppConfig {
           final parsed = int.tryParse(value);
           if (parsed != null && parsed > 0) {
             config = config.copyWith(defaultPageSize: parsed);
+          }
+          break;
+        case 'max_loaded_result_rows':
+          final parsed = int.tryParse(value);
+          if (parsed != null && parsed > 0) {
+            config = config.copyWith(maxLoadedResultRows: parsed);
           }
           break;
         case 'query_history_limit':

@@ -58,8 +58,7 @@ silently expanding into a sync administration tool.
 
 ### References
 
-- `design/DECENTDB_2_6_ENHANCEMENT_PLAN.md`
 - `design/PRD.md`
 - `design/SPEC.md`
-- `/home/steven/src/github/decentdb/docs/user-guide/sync/index.md`
-- `/home/steven/src/github/decentdb/docs/user-guide/sync/relay.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/user-guide/sync/index.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/user-guide/sync/relay.md`

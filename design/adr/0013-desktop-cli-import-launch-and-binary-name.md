@@ -50,6 +50,6 @@ onto the app’s existing import dialogs. Renaming the generated binary to
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [apps/decent-bench/lib/app/startup_launch_options.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/app/startup_launch_options.dart)
-- [apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart)
+- [design/SPEC.md](../../design/SPEC.md)
+- [apps/decent-bench/lib/app/startup_launch_options.dart](../../apps/decent-bench/lib/app/startup_launch_options.dart)
+- [apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart](../../apps/decent-bench/lib/features/workspace/presentation/workspace_screen.dart)

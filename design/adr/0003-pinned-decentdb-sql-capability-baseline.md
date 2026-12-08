@@ -1,5 +1,6 @@
 ## Pinned DecentDB SQL Capability Baseline
-**Date:** 2026-03-09 (updated 2026-08-04)
+**Date:** 2026-03-09
+**Last updated:** 2026-08-04
 **Status:** Accepted
 
 ### Decision
@@ -67,4 +68,3 @@ SELECT-only workbench.
 
 - https://decentdb.org/user-guide/sql-reference/
 - `design/adr/0001-decentdb-flutter-binding-strategy.md`
-- `design/IMPLEMENTATION_PHASES.md`

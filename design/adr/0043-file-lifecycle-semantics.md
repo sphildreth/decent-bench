@@ -57,5 +57,4 @@ workspace without requiring app restart.
 
 ### References
 
-- `design/APPLICATION_MENU_REVIEW.md`
 - `test/features/workspace/application/workspace_controller_test.dart`

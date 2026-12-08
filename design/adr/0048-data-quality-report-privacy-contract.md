@@ -116,7 +116,5 @@ access when a report is opened.
 
 ### References
 
-- `design/WIN_DATA_QUALITY_PROFILING_VALIDATION_PLAN.md`
-- `design/FUTURE_WINS.md`
 - `design/adr/0046-data-quality-persistence-and-project-contract.md`
 - `design/adr/0047-data-quality-execution-and-paging-contract.md`

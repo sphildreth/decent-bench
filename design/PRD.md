@@ -202,8 +202,9 @@ Suggested measurable targets:
 1. User drags a file onto Decent Bench, or uses File → Open / Import.
 2. Decent Bench detects:
    - **DecentDB file** → open in workspace
-   - **Legacy DecentDB file** → offer a safe copy-based migration using the
-     official `decentdb-migrate` tool, then open the migrated copy
+   - **Legacy DecentDB file** → offer the ADR-0060 guided in-place upgrade
+     using the official `decentdb-migrate` tool (the original is preserved as
+     `<name>.ddb.v13.bak`), then open the upgraded file
    - **Supported import source** → launch Import Wizard
    - **Known unsupported type** → open a guidance path with clear
      messaging

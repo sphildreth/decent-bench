@@ -32,4 +32,3 @@ limits before any image is rendered or encoded.
 ### References
 
 - `design/adr/0035-read-only-erd-viewer-and-image-export.md`
-- `design/ERD_UI_PLAN.md`

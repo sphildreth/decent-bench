@@ -43,7 +43,6 @@ for nested structures.
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/IMPLEMENTATION_PHASES.md](/home/steven/source/decent-bench/design/IMPLEMENTATION_PHASES.md)
-- [design/adr/0004-workspace-state-persistence.md](/home/steven/source/decent-bench/design/adr/0004-workspace-state-persistence.md)
-- [AGENTS.md](/home/steven/source/decent-bench/AGENTS.md)
+- [design/SPEC.md](../../design/SPEC.md)
+- [design/adr/0004-workspace-state-persistence.md](../../design/adr/0004-workspace-state-persistence.md)
+- [AGENTS.md](../../AGENTS.md)

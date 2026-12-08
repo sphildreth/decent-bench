@@ -451,8 +451,8 @@ Decent Bench.
 - [`design/SPEC.md`](../design/SPEC.md) — Implementation scope and acceptance
   criteria
 - [`design/PRD.md`](../design/PRD.md) — Product requirements and scope matrix
-- [`design/FUTURE_WINS.md`](../design/FUTURE_WINS.md) — Future roadmap and
-  priority index
+- Hamstik project `BEN` (organization `sph`) — Backlog, roadmap, and priority
+  index
 - [`design/adr/0004-workspace-state-persistence.md`](../design/adr/0004-workspace-state-persistence.md) — Workspace state storage
 - [`design/adr/0023-external-toml-theme-system.md`](../design/adr/0023-external-toml-theme-system.md) — Theme file format and compatibility
 - [DecentDB Versioning Guide](https://github.com/sphildreth/decentdb/blob/main/design/VERSIONING_GUIDE.md) — Reference document for the pinned engine versioning

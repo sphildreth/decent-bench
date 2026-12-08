@@ -53,6 +53,14 @@ Future<String?> _resolveNativeLibOrDownload() async {
 
 void main() async {
   final nativeLib = await _resolveNativeLibOrDownload();
+  final requireNative = Platform.environment['REQUIRE_NATIVE'] == '1';
+  if (nativeLib == null && requireNative) {
+    throw StateError(
+      'REQUIRE_NATIVE=1 is set but the pinned DecentDB native library could '
+      'not be resolved or downloaded. The engine-backed smoke tests must not '
+      'be skipped in CI.',
+    );
+  }
   final skipReason = nativeLib == null
       ? 'DecentDB native library is unavailable'
       : null;

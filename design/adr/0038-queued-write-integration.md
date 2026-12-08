@@ -72,9 +72,8 @@ by default.
 
 ### References
 
-- `design/DECENTDB_2_6_ENHANCEMENT_PLAN.md`
 - `design/adr/0001-decentdb-flutter-binding-strategy.md`
 - `design/adr/0002-results-paging-and-streaming-contract.md`
 - `design/adr/0028-inline-table-data-editor.md`
-- `/home/steven/src/github/decentdb/docs/user-guide/write-concurrency.md`
-- `/home/steven/src/github/decentdb/docs/api/dart.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/user-guide/write-concurrency.md`
+- `https://github.com/sphildreth/decentdb/blob/main/docs/api/dart.md`

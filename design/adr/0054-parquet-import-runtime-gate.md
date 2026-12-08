@@ -51,7 +51,5 @@ Wave 1 adapters.
 
 ### References
 
-- `design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`
-- `design/WIN_IMPORT_MODULAR_PLAN.md`
 - `design/adr/0031-parquet-excel-export-dependency-strategy.md`
 - `design/adr/0051-worker-backed-import-module-protocol.md`

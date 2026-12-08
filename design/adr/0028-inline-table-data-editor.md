@@ -142,7 +142,6 @@ DML will write directly to the current database.
 - ADR-0032 Native Branch, Snapshot, and Safe-Run Workbench
 - `design/SPEC.md` section 6 (Query Execution and Paging Contract)
 - `design/SPEC.md` section 10 (Results Grid Specification)
-- `design/FUTURE_WINS.md` Priority 2
 
 ### Alternatives Considered
 

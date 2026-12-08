@@ -59,7 +59,7 @@ ensures mixed workbooks do not fail while formula translation remains undefined.
 
 ### References
 
-- [design/SPEC.md](/home/steven/source/decent-bench/design/SPEC.md)
-- [design/adr/0007-excel-import-parser-and-legacy-workbook-handling.md](/home/steven/source/decent-bench/design/adr/0007-excel-import-parser-and-legacy-workbook-handling.md)
-- [test-data/excel-test-pack/README.txt](/home/steven/source/decent-bench/test-data/excel-test-pack/README.txt)
-- [apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart](/home/steven/source/decent-bench/apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart)
+- [design/SPEC.md](../../design/SPEC.md)
+- [design/adr/0007-excel-import-parser-and-legacy-workbook-handling.md](../../design/adr/0007-excel-import-parser-and-legacy-workbook-handling.md)
+- [test-data/excel/README.txt](../../test-data/excel/README.txt)
+- [apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart](../../apps/decent-bench/lib/features/workspace/infrastructure/excel_import_support.dart)

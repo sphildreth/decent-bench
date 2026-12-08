@@ -152,6 +152,7 @@ class QueryTabState {
     required this.rowsAffected,
     required this.elapsed,
     required this.hasMoreRows,
+    required this.resultRowLimitReached,
     required this.isExporting,
     required this.isResultPartial,
     required this.executionGeneration,
@@ -181,6 +182,11 @@ class QueryTabState {
   final int? rowsAffected;
   final Duration? elapsed;
   final bool hasMoreRows;
+
+  /// True when [resultRows] stopped growing because the configured retention
+  /// cap was reached. The cursor is released and further pages are not
+  /// fetched until the query is re-run.
+  final bool resultRowLimitReached;
   final bool isExporting;
   final bool isResultPartial;
   final int executionGeneration;
@@ -215,6 +221,7 @@ class QueryTabState {
       rowsAffected: null,
       elapsed: null,
       hasMoreRows: false,
+      resultRowLimitReached: false,
       isExporting: false,
       isResultPartial: false,
       executionGeneration: 0,
@@ -279,6 +286,7 @@ class QueryTabState {
     Object? rowsAffected = _unset,
     Object? elapsed = _unset,
     bool? hasMoreRows,
+    bool? resultRowLimitReached,
     bool? isExporting,
     bool? isResultPartial,
     int? executionGeneration,
@@ -314,6 +322,8 @@ class QueryTabState {
           : rowsAffected as int?,
       elapsed: elapsed == _unset ? this.elapsed : elapsed as Duration?,
       hasMoreRows: hasMoreRows ?? this.hasMoreRows,
+      resultRowLimitReached:
+          resultRowLimitReached ?? this.resultRowLimitReached,
       isExporting: isExporting ?? this.isExporting,
       isResultPartial: isResultPartial ?? this.isResultPartial,
       executionGeneration: executionGeneration ?? this.executionGeneration,

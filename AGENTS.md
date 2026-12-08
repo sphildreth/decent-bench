@@ -14,7 +14,7 @@ Decent Bench is a cross-platform Flutter desktop app that is **DecentDB-first**:
 - Schema browser covers *everything DecentDB supports* (per SQL feature matrix)
 - SQL editor: tabs + per-tab results, schema-aware autocomplete, snippets, formatter
 - Results grid: virtualized/paginated
-- Exports: CSV, JSON, Parquet, Excel
+- Exports: CSV, JSON, NDJSON, Excel (Parquet is planned and dependency-gated; do not claim it as shipped)
 - Config: TOML
 - ADRs from day one
 
@@ -93,9 +93,18 @@ Use this structure by default unless the existing code in a feature area already
 
 ### Step D — Validate
 Run these commands when the environment supports it:
+- `python3 scripts/do-pre-commit-checks.py` (change-aware quality gate:
+  hygiene, version/notices, docs/ADR checks, `flutter analyze`, unit tests)
+- `python3 scripts/do-pre-commit-checks.py --mode paranoid` before merging
+  (adds integration tests and runs sequentially)
 - `flutter analyze`
 - `flutter test`
 - If integration tests exist: `flutter test integration_test`
+
+The pre-commit script diffs the work branch against `origin/main` and only runs
+the checks relevant to the changed files. It writes command logs under
+`.tmp/pre-commit-checks/`. Do not bypass a required check without stating why
+in the final summary.
 
 If a command cannot be run, explicitly state why and provide the exact command for the user to run.
 
@@ -127,4 +136,4 @@ When responding in PRs/issues:
 - Autocomplete correctness and performance
 - Parquet/Excel export library choices and type mapping
 
-_Last updated: 2026-03-09_
+_Last updated: 2026-12-08_

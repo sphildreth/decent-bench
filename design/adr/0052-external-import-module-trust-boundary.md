@@ -102,9 +102,6 @@ Those benefits do not require external module loading.
 
 ### References
 
-- `design/WIN_IMPORT_MODULAR_PLAN.md`
-- `design/WIN_IMPORT_FORMAT_EXPANSION_PLAN.md`
-- `design/FUTURE_WINS.md`
 - `design/adr/0049-built-in-import-module-manifest-contract.md`
 - `design/adr/0050-import-adapter-and-typed-batch-contract.md`
 - `design/adr/0051-worker-backed-import-module-protocol.md`

@@ -74,4 +74,3 @@ Parquet export must not begin until:
 - ADR-0002 Results Paging and Streaming Contract
 - `apps/decent-bench/lib/features/workspace/infrastructure/xlsx_export_support.dart`
 - `apps/decent-bench/lib/features/workspace/infrastructure/decentdb_bridge.dart`
-- `design/FUTURE_WINS.md`

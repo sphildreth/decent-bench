@@ -64,6 +64,5 @@ better suited to a first golden-tested prototype.
 
 ### References
 
-- `design/FUTURE_WINS.md`
 - `design/adr/0029-workspace-project-file-and-query-library.md`
 - `apps/decent-bench/lib/features/workspace/domain/sdk_generation.dart`

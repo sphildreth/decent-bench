@@ -210,6 +210,14 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
   /// all expiring) only tear the worker down once.
   bool _restarting = false;
 
+  /// Deduplicates concurrent first-use initialization so two callers cannot
+  /// spawn two worker isolates (and leak one of them).
+  Future<String>? _initializeFuture;
+
+  /// Set by [dispose]; prevents a timed-out request from resurrecting the
+  /// worker after the bridge was torn down.
+  bool _disposed = false;
+
   /// Test seam: when non-null, [initialize] skips spawning a real worker
   /// isolate and instead records this port as the worker port. Lets unit
   /// tests exercise the busy short-circuit and restart orchestration
@@ -232,7 +240,43 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
   String? resolvedLibraryPath;
 
   @override
-  Future<String> initialize() async {
+  Future<String> initialize() {
+    if (_disposed) {
+      return Future<String>.error(
+        StateError('DecentDbBridge has been disposed.'),
+      );
+    }
+    final inFlight = _initializeFuture;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final future = _initializeWorker();
+    _initializeFuture = future;
+    // Clear the in-flight future once it settles (success or failure):
+    // `_initializeWorker` is cheap and idempotent when a worker already
+    // exists, and clearing lets a failed initialization be retried and lets
+    // `_restartWorker` respawn a fresh isolate.
+    unawaited(
+      future.then<void>(
+        (_) {
+          if (identical(_initializeFuture, future)) {
+            _initializeFuture = null;
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (identical(_initializeFuture, future)) {
+            _initializeFuture = null;
+          }
+        },
+      ),
+    );
+    return future;
+  }
+
+  Future<String> _initializeWorker() async {
+    if (_disposed) {
+      throw StateError('DecentDbBridge has been disposed.');
+    }
     if (_workerPort != null && resolvedLibraryPath != null) {
       return resolvedLibraryPath!;
     }
@@ -657,11 +701,42 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
   @override
   Future<void> dispose() async {
-    if (_workerPort != null) {
+    if (_disposed) {
+      return;
+    }
+    // Ask the worker to close the engine handle without awaiting a reply:
+    // dispose must never block on a wedged worker, and it must not go through
+    // `_request` (whose timeout path would restart the worker we are about to
+    // kill).
+    final workerPort = _workerPort;
+    final responses = _responses;
+    if (workerPort != null && responses != null) {
       try {
-        await _request('shutdown');
+        workerPort.send(<String, Object?>{
+          'id': 0,
+          'replyPort': responses.sendPort,
+          'action': 'shutdown',
+          'payload': const <String, Object?>{},
+        });
       } catch (_) {
         // Ignore shutdown races.
+      }
+    }
+    _disposed = true;
+    _initializeFuture = null;
+    // Fail every request still waiting on a reply instead of leaving callers
+    // blocked until their bridge timeout fires.
+    final pending = _pending.values.toList();
+    _pending.clear();
+    _inFlight = 0;
+    for (final completer in pending) {
+      if (!completer.isCompleted) {
+        completer.completeError(
+          const BridgeFailure(
+            'DecentDB bridge was disposed before the request completed.',
+            code: 'DDB_ERR_DISPOSED',
+          ),
+        );
       }
     }
     for (final operation in _imports.values.toList()) {
@@ -933,7 +1008,7 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
   /// schema/query op. All pending completers are failed with a clear
   /// "worker restarted" error.
   Future<void> _restartWorker({required String action}) async {
-    if (_restarting) {
+    if (_restarting || _disposed) {
       return;
     }
     _restarting = true;
@@ -965,7 +1040,9 @@ class DecentDbBridge implements WorkspaceDatabaseGateway {
 
       // Respawn so the next request has a responsive worker. `initialize`
       // re-creates the isolate and reply port.
-      await initialize();
+      if (!_disposed) {
+        await initialize();
+      }
     } finally {
       _restarting = false;
     }
